@@ -26,7 +26,11 @@ COPY --chown=user models ./models
 COPY --chown=user utils ./utils
 COPY --chown=user weights ./weights
 COPY --chown=user api ./api
+COPY --chown=user tiled_inference.py fracture_classifier.py ./
 USER user
+# İkinci görüş modeli (FracAtlas ConvNeXt-Tiny, MIT, ~111 MB) imaja gömülür,
+# böylece Cloud Run soğuk başlangıçta Hugging Face'e bağlanmaz.
+RUN python -c "import fracture_classifier as f; f.ensure_model()"
 
 EXPOSE 7860
 CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-7860} --workers 1"]

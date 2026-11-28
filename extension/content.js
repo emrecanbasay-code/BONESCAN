@@ -194,16 +194,34 @@
   function renderResult(res) {
     const found = res.count > 0;
     const pct = (v) => (v * 100).toFixed(1) + "%";
+    const where = (src) => !src || src === "full" ? "tüm görüntü" : src === "flip" ? "çevrilmiş" : `yakın çekim ${src.slice(4)}`;
     const rows = res.detections.map((d, i) =>
-      `<tr><td>${i + 1}</td><td>${escapeHtml(d.label)}</td><td>${pct(d.confidence)}</td></tr>`).join("");
+      `<tr><td>${i + 1}</td><td>${escapeHtml(d.label)}</td><td>${pct(d.confidence)}</td><td>${where(d.source)}</td></tr>`).join("");
+    const code = res.status?.code;
+    const so = res.second_opinion;
+    let statusHtml;
+    if (found) statusHtml = `<p class="status pos">🔴 ${res.count} olası kırık bulundu</p>`;
+    else if (code === "clf_fracture") statusHtml = `<p class="status pos">🟠 Olası kırık: yeri bulunamadı</p>`;
+    else if (code === "unsure") statusHtml = `<p class="status" style="color:#7a5a00">🟡 Emin değil</p>`;
+    else statusHtml = `<p class="status neg">🟢 Kırık saptanmadı</p>`;
+    const soText = {
+      agree_fracture: "İki model de kırık diyor.",
+      yolo_fracture: so && so.verdict === "unsure" ? "İkinci görüş emin değil; işaretli alana bakın." : "İkinci görüş kırığı doğrulamıyor; işaretli alana yine de bakın.",
+      clf_fracture: "İkinci görüş kırık diyor ama YOLO yerini bulamadı. Tüm grafiye dikkatle bakın.",
+      unsure: "YOLO kutu bulmadı, ikinci görüş emin değil. Grafiye dikkatle bakın.",
+      agree_clear: "İki model de kırık bulmadı.",
+    }[code] || "";
+    const soHtml = so ? `<div class="${code === "clf_fracture" || code === "unsure" ? "warn" : "meta"}">
+        <b>İkinci görüş (ConvNeXt):</b> kırık olasılığı %${Math.round(so.probability * 100)}. ${soText}</div>` : "";
     showPanel(`
-      <p class="status ${found ? "pos" : "neg"}">${found ? `🔴 ${res.count} olası kırık bulundu` : "🟢 Kırık saptanmadı"}</p>
+      ${statusHtml}
       <div class="meta">${found ? `En yüksek güven: ${pct(res.max_confidence)} · ` : ""}Eşik: ${res.conf_threshold}
-        · ${(res.inference_ms / 1000).toFixed(1)} sn · ${res.width}×${res.height}px${res.tta ? " · çift tarama" : ""}</div>
+        · ${(res.inference_ms / 1000).toFixed(1)} sn · ${res.width}×${res.height}px${res.tta ? " · çift tarama" : ""}${res.tiles ? ` · ${res.tiles} parça` : ""}</div>
+      ${soHtml}
       ${res.low_resolution ? `<div class="warn">⚠️ Görüntü ekranda küçük olduğu için düşük çözünürlükte yakalandı (${res.width}×${res.height}px).
         Sonuç güvenilir olmayabilir. PACS'ta görüntüyü büyütüp (tam ekran veya yakınlaştırma) tekrar deneyin.</div>` : ""}
       <canvas class="result"></canvas>
-      ${found ? `<table><thead><tr><th>#</th><th>Sınıf</th><th>Güven</th></tr></thead><tbody>${rows}</tbody></table>` : ""}`);
+      ${found ? `<table><thead><tr><th>#</th><th>Sınıf</th><th>Güven</th><th>Bulunduğu tarama</th></tr></thead><tbody>${rows}</tbody></table>` : ""}`);
     // Sonuç görüntüsünü sayfanın CSP'sinden etkilenmeden canvas'a çiz
     createImageBitmap(dataUrlToBlob(res.annotated_image)).then((bmp) => {
       const c = $("canvas.result");

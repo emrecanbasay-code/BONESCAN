@@ -38,6 +38,12 @@
   <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="tta" type="checkbox" style="width:auto"> Çevrilmiş görüntüyle ikinci tarama (önerilir)</label>
   <div class="hint">Görüntü yatay çevrilip bir kez daha taranır ve sonuçlar birleştirilir. Ekran yakalamalarında hassasiyeti artırır, süre yaklaşık iki katına çıkar.</div>
 
+  <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="tiles" type="checkbox" style="width:auto"> Parçalı tarama: yüksek hassasiyet (önerilir)</label>
+  <div class="hint">Görüntünün örtüşen parçaları ayrıca yakından taranır. Küçük kırıkları daha iyi yakalar ama yanlış alarm da artar; süre 4-6 katına çıkar. Yalnızca parçalarda bulunan kutular mavi çizilir.</div>
+
+  <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="secondOpinion" type="checkbox" style="width:auto"> İkinci görüş (ConvNeXt kırık olasılığı)</label>
+  <div class="hint">Erişkin grafilerle eğitilmiş ikinci bir model tüm grafiye kırık olasılığı verir. Kutuları silmez; YOLO kutu bulamadığı hâlde kırık diyorsa uyarı gösterir.</div>
+
   <div class="row">
     <button id="save">Kaydet</button>
     <button id="test" class="sec">Bağlantıyı test et</button>

@@ -34,6 +34,8 @@ if str(ROOT) not in sys.path:
 os.chdir(ROOT)  # models/ ve utils/ göreli yollarla yükleniyor
 
 from singleinference_yolov7 import SingleInference_YOLOV7  # noqa: E402
+import tiled_inference  # noqa: E402
+from fracture_classifier import FractureClassifier, combine  # noqa: E402
 
 API_KEY = os.environ.get("BONESCAN_API_KEY", "").strip()
 WEIGHTS = os.environ.get("BONESCAN_WEIGHTS", "weights/best.pt")
@@ -48,6 +50,8 @@ log = logging.getLogger("bonescan.api")
 
 _model = None
 _lock = threading.Lock()  # model nesnesi istek başına durum tutuyor, sırayla çalıştır
+_clf = None
+_clf_error = None
 
 
 def get_model():
@@ -59,10 +63,24 @@ def get_model():
     return _model
 
 
+def get_classifier():
+    """ConvNeXt ikinci görüş modeli; yüklenemezse API yalnızca YOLO ile çalışır."""
+    global _clf, _clf_error
+    if _clf is None and _clf_error is None:
+        try:
+            _clf = FractureClassifier()
+            log.info("İkinci görüş modeli yüklendi")
+        except Exception as e:  # noqa: BLE001
+            _clf_error = str(e)
+            log.warning("İkinci görüş modeli yüklenemedi: %s", e)
+    return _clf
+
+
 @asynccontextmanager
 async def lifespan(app):
     get_model()
     log.info("Model yüklendi: %s", WEIGHTS)
+    get_classifier()
     yield
 
 
@@ -96,43 +114,19 @@ def _run_once(model, rgb: np.ndarray) -> list:
     return out
 
 
-def _iou(a, b) -> float:
-    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
-    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
-    inter = ix * iy
-    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
-    return inter / union if union > 0 else 0.0
-
-
-def _merge(dets: list, iou_thres: float = 0.45) -> list:
-    """Orijinal ve çevrilmiş taramadaki örtüşen kutuları birleştir (en yüksek skoru tut)."""
-    keep = []
-    for d in sorted(dets, key=lambda d: d["confidence"], reverse=True):
-        if all(_iou(d["box"], k["box"]) < iou_thres for k in keep):
-            keep.append(d)
-    return keep
-
-
-def _draw(rgb: np.ndarray, dets: list) -> np.ndarray:
-    img = rgb.copy()
-    thick = max(2, round(max(img.shape[:2]) / 400))
-    font = max(0.5, max(img.shape[:2]) / 1000)
-    for d in dets:
-        x0, y0, x1, y1 = [int(round(v)) for v in d["box"]]
-        cv2.rectangle(img, (x0, y0), (x1, y1), (0, 200, 255), thick)
-        cv2.putText(img, f'{d["label"]} {d["confidence"]:.2f}', (x0, max(12, y0 - 4)),
-                    cv2.FONT_HERSHEY_SIMPLEX, font, (255, 255, 255), thick)
-    return img
-
-
-def analyze(rgb: np.ndarray, conf: float, tta: bool = False) -> dict:
+def analyze(rgb: np.ndarray, conf: float, tta: bool = False, tiles: bool = True,
+            second_opinion: bool = True) -> dict:
     """Streamlit uygulamasıyla aynı ön işleme ve model.
 
     Ekran yakalamaları genelde küçük olduğu için (ör. 281x416), uzun kenarı
     MIN_LONG_SIDE'dan kısa görüntüler önce LANCZOS ile büyütülür; ardından
     model bunları zaten 640'a ölçekliyor. İsteğe bağlı TTA, yatay çevrilmiş
     görüntüyü de tarayıp sonuçları birleştirir (hassasiyeti artırır).
+    Parçalı tarama (tiles) görüntünün örtüşen parçalarını ayrıca yakından tarar;
+    tam görüntü taraması her zaman yapılır, parçalar yalnızca kutu ekler.
+    İkinci görüş (ConvNeXt) görüntü düzeyinde kırık olasılığı verir, kutu silmez.
     """
+    capture = rgb
     orig_h, orig_w = rgb.shape[:2]
     upscaled = False
     if max(orig_h, orig_w) < MIN_LONG_SIDE:
@@ -145,16 +139,26 @@ def analyze(rgb: np.ndarray, conf: float, tta: bool = False) -> dict:
         model = get_model()
         model.conf_thres = conf
         t0 = time.perf_counter()
-        dets = _run_once(model, np.ascontiguousarray(rgb))
+        dets = tiled_inference.detect(model, np.ascontiguousarray(rgb), tiles=tiles)
         if tta:
             for d in _run_once(model, np.ascontiguousarray(rgb[:, ::-1])):
                 x0, y0, x1, y1 = d["box"]
                 d["box"] = [w - x1, y0, w - x0, y1]
+                d["source"] = "flip"
                 dets.append(d)
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
-    dets = _merge(dets)
-    annotated = _draw(rgb, dets)
+    clf_result = None
+    if second_opinion and get_classifier() is not None:
+        try:
+            clf_result = _clf.predict(capture)
+        except Exception as e:  # noqa: BLE001
+            log.warning("İkinci görüş çalışmadı: %s", e)
+
+    dets = tiled_inference.merge(dets)
+    annotated = tiled_inference.draw(rgb, dets)
+    code, title, text = combine(len(dets), clf_result)
+    flagged = code in ("agree_fracture", "yolo_fracture", "clf_fracture") or (code == "yolo_only" and dets)
     for d in dets:
         d["box"] = [int(round(v)) for v in d["box"]]
 
@@ -172,6 +176,10 @@ def analyze(rgb: np.ndarray, conf: float, tta: bool = False) -> dict:
         "upscaled": upscaled,
         "low_resolution": max(orig_h, orig_w) < LOW_RES_WARN,
         "tta": tta,
+        "tiles": len(tiled_inference.tile_grid(w, h)) if tiles else 0,
+        "second_opinion": clf_result,
+        "second_opinion_error": None if clf_result or not second_opinion else (_clf_error or "çalışmadı"),
+        "status": {"code": code, "title": title, "text": text, "flagged": bool(flagged)},
         "conf_threshold": conf,
         "inference_ms": elapsed_ms,
         "annotated_image": "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode(),
@@ -194,6 +202,8 @@ def predict(
     image: UploadFile = File(...),
     conf: float = Form(DEFAULT_CONF),
     tta: bool = Form(False),
+    tiles: bool = Form(True),
+    second_opinion: bool = Form(True),
     x_api_key: str | None = Header(default=None),
 ):
     check_key(x_api_key)
@@ -215,4 +225,4 @@ def predict(
     if min(img.size) < 32:
         raise HTTPException(status_code=422, detail="Seçilen alan çok küçük")
 
-    return analyze(np.array(img), conf, tta)
+    return analyze(np.array(img), conf, tta, tiles, second_opinion)

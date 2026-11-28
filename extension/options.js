@@ -14,6 +14,8 @@ function readForm() {
     apiKey: $("apiKey").value.trim(),
     conf: parseFloat($("conf").value),
     tta: $("tta").checked,
+    tiles: $("tiles").checked,
+    secondOpinion: $("secondOpinion").checked,
   };
 }
 
@@ -35,6 +37,8 @@ async function init() {
   $("apiKey").value = s.apiKey;
   $("conf").value = String(s.conf ?? DEFAULTS.conf);
   $("tta").checked = s.tta ?? DEFAULTS.tta;
+  $("tiles").checked = s.tiles ?? DEFAULTS.tiles;
+  $("secondOpinion").checked = s.secondOpinion ?? DEFAULTS.secondOpinion;
 }
 
 $("save").addEventListener("click", async () => {

@@ -34,6 +34,10 @@ python tools/benchmark_models.py --fracatlas ~/FracAtlas \
     --limit 400
 ```
 
+ONNX olarak dışa aktarılmış ultralytics modelleri de aynı şekilde verilebilir, ör.
+`--model yolo11n=ultralytics:best.onnx`
+([Jesteban247/yolo11-fracture-onnx](https://huggingface.co/Jesteban247/yolo11-fracture-onnx)).
+
 RuiyangJu YOLOv8 ağırlığı:
 https://github.com/RuiyangJu/Bone_Fracture_Detection_YOLOv8/releases/download/Trained_model/best.pt
 Sonuçlar `benchmark_out/rapor.md` dosyasına yazılır.
