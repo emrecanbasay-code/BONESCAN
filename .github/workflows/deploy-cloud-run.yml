@@ -17,6 +17,8 @@ on:
       - "utils/**"
       - "weights/**"
       - "singleinference_yolov7.py"
+      - "tiled_inference.py"
+      - "fracture_classifier.py"
       - "Dockerfile"
       - "requirements-api.txt"
       - ".github/workflows/deploy-cloud-run.yml"
