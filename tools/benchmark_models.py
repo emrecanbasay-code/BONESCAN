@@ -19,7 +19,11 @@ Kullanım:
       --model yolov7=weights/best.pt \
       --model ju_yolov8=ultralytics:/yol/ju_yolov8_best.pt \
       --model yolov10s=ultralytics:/yol/yolov10s.pt \
+      --model jev=jev:jev-1.14.0 \
       [--limit 400] [--imgsz 640] [--out benchmark_out]
+
+Jev için TYPESAFE_API_KEY ortam değişkeni gerekir (https://console.typesafe.ai/).
+İstekler arasında bekleme: TYPESAFE_DELAY=saniye. Grafiler TypeSafe'e gönderilir.
 
 FracAtlas: https://doi.org/10.6084/m9.figshare.22363012 (CC BY 4.0).
 Beklenen yapı: FracAtlas/dataset.csv, FracAtlas/images/Fractured/*.jpg,
@@ -126,7 +130,103 @@ class UltralyticsRunner:
         return out
 
 
+class JevRunner:
+    """TypeSafe Jev (1.14+) görüntü desteğiyle kırık sorusu ve kutu.
+
+    Bir istekte iki soru sorulur: Noul "kırık var mı?" (0..1 olasılık) ve Box
+    "kırığın yeri" (tek kutu, kenarlar 0..1 kesir). Box her zaman bir kutu
+    döndürdüğü için kutu skoru olarak Noul olasılığı kullanılır.
+    Belgeler: https://docs.typesafe.ai/images.md, /primitives/box.md, /primitives/noul.md
+    TypeSafe görüntü ve Box özelliklerini henüz "üretime hazır değil" olarak işaretliyor.
+    Görüntü TypeSafe sunucularına gönderilir; ad/kimlik içermediğinden emin olun.
+    """
+
+    URL = "https://api.typesafe.ai/v1/systemone"
+    MIN_SIDE, MAX_SIDE, MAX_PIXELS = 280, 1568, 2_458_624
+    NOUL = "Does the X-ray image in `xray` show a bone fracture?"
+    CRITERIA = {"true": "A fracture line, cortical break, or displaced bone fragment is visible",
+                "false": "Bones are intact; no fracture is visible"}
+    BOX = "the bone fracture in `xray`"
+
+    def __init__(self, model: str, imgsz: int = 0):
+        self.model = model or "jev-1.14.0"
+        self.key = os.environ.get("TYPESAFE_API_KEY", "").strip()
+        if not self.key:
+            raise RuntimeError("TYPESAFE_API_KEY ortam değişkeni tanımlı değil")
+        self.delay = float(os.environ.get("TYPESAFE_DELAY", "0"))
+        self.names = {0: "fracture"}
+        self.raw = []  # son yanıtlar, doğrulama için
+
+    def _fit(self, rgb: np.ndarray) -> tuple:
+        """API sınırlarına sığdır: kenarlar 280..1568 px, toplam piksel <= 2.458.624.
+        Döner: gönderilecek görüntü, ölçek, (sol, üst) dolgu."""
+        h, w = rgb.shape[:2]
+        s = min(1.0, self.MAX_SIDE / max(h, w), (self.MAX_PIXELS / (h * w)) ** 0.5)
+        if min(h, w) * s < self.MIN_SIDE:
+            s = max(s, self.MIN_SIDE / min(h, w))
+            s = min(s, self.MAX_SIDE / max(h, w))
+        img = cv2.resize(rgb, (max(1, round(w * s)), max(1, round(h * s))), interpolation=cv2.INTER_AREA)
+        ih, iw = img.shape[:2]
+        pw, ph = max(iw, self.MIN_SIDE), max(ih, self.MIN_SIDE)
+        left, top = (pw - iw) // 2, (ph - ih) // 2
+        if (pw, ph) != (iw, ih):
+            canvas = np.zeros((ph, pw, 3), np.uint8)
+            canvas[top:top + ih, left:left + iw] = img
+            img = canvas
+        return img, s, (left, top)
+
+    def ask(self, rgb: np.ndarray) -> dict:
+        import base64
+        import requests
+
+        img, s, (left, top) = self._fit(rgb)
+        ok, jpg = cv2.imencode(".jpg", cv2.cvtColor(img, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 92])
+        if not ok:
+            raise RuntimeError("JPEG kodlanamadı")
+        ref = "img-" + os.urandom(8).hex()
+        body = {
+            "model": self.model,
+            "state": {"xray": ref},
+            "assets": {ref: {"type": "image", "format": "jpg", "data_base64": base64.b64encode(jpg.tobytes()).decode()}},
+            "questions": {
+                "fracture": {"type": "noul", "instructions": self.NOUL, "criteria": self.CRITERIA},
+                "location": {"type": "box", "instructions": self.BOX},
+            },
+        }
+        headers = {"Authorization": f"Bearer {self.key}", "TypeSafe-Danger-Zone-Images": "true"}
+        for attempt in range(6):
+            r = requests.post(self.URL, json=body, headers=headers, timeout=120)
+            if r.status_code in (429, 529) and attempt < 5:
+                time.sleep(2 ** attempt)
+                continue
+            if r.status_code >= 400:
+                raise RuntimeError(f"Jev HTTP {r.status_code}: {r.text[:300]}")
+            break
+        if self.delay:
+            time.sleep(self.delay)
+        data = r.json()
+        ans = data.get("answers", {})
+        p = float(ans.get("fracture", {}).get("noul", 0.0))
+        out = {"probability": p, "box": None, "box_confidence": None, "model": data.get("model")}
+        b = ans.get("location", {}).get("box")
+        if b:
+            ih, iw = img.shape[:2]
+            h, w = rgb.shape[:2]
+            to_x = lambda f: min(max((f * iw - left) / s, 0), w)
+            to_y = lambda f: min(max((f * ih - top) / s, 0), h)
+            out["box"] = [to_x(b["left"]), to_y(b["top"]), to_x(b["right"]), to_y(b["bottom"])]
+            out["box_confidence"] = ans["location"].get("confidence")
+        self.raw.append({"answers": ans, "usage": data.get("usage")})
+        return out
+
+    def __call__(self, rgb: np.ndarray) -> list:
+        res = self.ask(rgb)
+        return [(res["box"], res["probability"])] if res["box"] else [([0, 0, 0, 0], res["probability"])]
+
+
 def build_runner(spec: str, imgsz: int):
+    if spec.startswith("jev:"):
+        return JevRunner(spec[len("jev:"):], imgsz)
     if spec.startswith("ultralytics:"):
         return UltralyticsRunner(spec[len("ultralytics:"):], imgsz)
     return YOLOv7Runner(spec, imgsz)

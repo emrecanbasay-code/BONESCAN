@@ -37,3 +37,16 @@ python tools/benchmark_models.py --fracatlas ~/FracAtlas \
 RuiyangJu YOLOv8 ağırlığı:
 https://github.com/RuiyangJu/Bone_Fracture_Detection_YOLOv8/releases/download/Trained_model/best.pt
 Sonuçlar `benchmark_out/rapor.md` dosyasına yazılır.
+
+### TypeSafe Jev ile deneme (isteğe bağlı)
+
+Jev 1.14'ün görüntü ve kutu (Box) özellikleri deneysel. TypeSafe bunları henüz
+üretime hazır saymıyor. Grafiler TypeSafe sunucularına gönderilir, bu yüzden ad
+veya kimlik bilgisi içermemelidir.
+
+```bash
+export TYPESAFE_API_KEY=...                       # https://console.typesafe.ai/
+python tools/try_jev.py test_images/fracture_elbow.jpg      # tek grafi
+python tools/benchmark_models.py --fracatlas ~/FracAtlas --limit 100 \
+    --model yolov7=weights/best.pt --model jev=jev:jev-1.14.0   # karşılaştırma
+```
