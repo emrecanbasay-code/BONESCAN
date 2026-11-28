@@ -12,3 +12,4 @@ seaborn
 scipy
 tqdm
 streamlit-paste-button
+onnxruntime>=1.16

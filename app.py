@@ -12,6 +12,12 @@ import cv2
 import hashlib
 import torch
 from streamlit_paste_button import paste_image_button as pbutton
+from fracture_classifier import FractureClassifier, combine
+
+
+@st.cache_resource(show_spinner="Loading second-opinion model (first run downloads ~110 MB)...")
+def load_classifier():
+    return FractureClassifier()
 
 st.set_page_config(
     page_title="Bone Fracture Detection",
@@ -303,6 +309,8 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
             'result_key': None,      # (image_key, conf) the stored result belongs to
             'predictions': None,
             'result_image': None,
+            'clf_result': None,      # second-opinion classifier output
+            'clf_error': None,
         }
         for k, v in defaults.items():
             if k not in st.session_state:
@@ -341,6 +349,14 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
                         0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95],
                 value=0.05,
                 format_func=lambda x: f"{x:.2f}"
+            )
+
+            self.use_clf = st.toggle(
+                "Second opinion (ConvNeXt)",
+                value=True,
+                help="Adds an image-level fracture probability from a ConvNeXt-Tiny "
+                     "classifier trained on adult FracAtlas X-rays (hand, leg, hip, shoulder). "
+                     "It never removes YOLO boxes; it only adds a warning when the two disagree."
             )
 
             st.divider()
@@ -463,7 +479,20 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
 
         st.session_state.predictions = self.predicted_bboxes_PascalVOC
         st.session_state.result_image = Image.fromarray(self.image).convert('RGB')
-        st.session_state.result_key = (st.session_state.image_key, self.conf_selection)
+
+        st.session_state.clf_result = None
+        st.session_state.clf_error = None
+        if self.use_clf:
+            try:
+                st.session_state.clf_result = load_classifier().predict(st.session_state.current_image)
+            except Exception as e:  # the app keeps working with YOLO alone
+                self.logging_main.exception("Second-opinion classifier failed")
+                st.session_state.clf_error = str(e)
+
+        st.session_state.result_key = self._result_key()
+
+    def _result_key(self):
+        return (st.session_state.image_key, self.conf_selection, self.use_clf)
 
     def display_results(self):
         """Display detection results in dashboard format."""
@@ -477,13 +506,11 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
         avg_confidence = np.mean([p[-1] for p in predictions]) * 100 if predictions else 0
         max_confidence = np.max([p[-1] for p in predictions]) * 100 if predictions else 0
 
-        # Status based on detection
-        if fracture_count > 0:
-            status = "Fractures Detected"
-            status_color = "🔴"
-        else:
-            status = "No Fractures Detected"
-            status_color = "🟢"
+        # Status based on YOLO boxes plus the second-opinion classifier
+        clf = st.session_state.clf_result
+        code, status, explanation = combine(fracture_count, clf)
+        flagged = code in ("agree_fracture", "yolo_fracture", "clf_fracture")
+        status_color = "🔴" if flagged else ("🟡" if code == "unsure" else "🟢")
 
         # Display metrics row
         col1, col2, col3, col4 = st.columns(4)
@@ -498,7 +525,19 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
             st.metric(label="Max Confidence", value=f"{max_confidence:.1f}%")
 
         with col4:
-            st.metric(label="Status", value=status, delta=status_color if fracture_count > 0 else "✓ Clear")
+            st.metric(label="Status", value=status, delta=status_color if flagged or code == "unsure" else "✓ Clear")
+
+        if clf is not None:
+            msg = (f"**Second opinion (ConvNeXt):** fracture probability **{clf['probability'] * 100:.0f}%**. "
+                   f"{explanation}")
+            if code == "clf_fracture":
+                st.warning("⚠️ " + msg)
+            elif code in ("yolo_fracture", "unsure"):
+                st.info(msg)
+            else:
+                st.caption(msg)
+        elif st.session_state.clf_error:
+            st.caption(f"Second opinion unavailable: {st.session_state.clf_error}")
 
         # Side-by-side images
         st.markdown("### 🔍 Comparison View")
@@ -535,7 +574,7 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
 
                 # Display as table
                 st.table(table_data)
-        else:
+        elif code in ("agree_clear", "yolo_only"):
             st.success("✅ No fractures detected in the uploaded X-ray image.")
 
     def main(self):
@@ -552,7 +591,7 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
             return
 
         # Analyze automatically whenever the image or the threshold changes.
-        if st.session_state.result_key != (st.session_state.image_key, self.conf_selection):
+        if st.session_state.result_key != self._result_key():
             self.run_prediction()
 
         st.markdown("---")
