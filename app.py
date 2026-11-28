@@ -13,6 +13,7 @@ import hashlib
 import torch
 from streamlit_paste_button import paste_image_button as pbutton
 from fracture_classifier import FractureClassifier, combine
+import tiled_inference
 
 
 @st.cache_resource(show_spinner="Loading second-opinion model (first run downloads ~110 MB)...")
@@ -311,6 +312,7 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
             'result_image': None,
             'clf_result': None,      # second-opinion classifier output
             'clf_error': None,
+            'pred_sources': None,  # 'full' or 'tileN' per prediction
         }
         for k, v in defaults.items():
             if k not in st.session_state:
@@ -349,6 +351,14 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
                         0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95],
                 value=0.05,
                 format_func=lambda x: f"{x:.2f}"
+            )
+
+            self.use_tiles = st.toggle(
+                "High-sensitivity scan (tiles)",
+                value=True,
+                help="Also scans overlapping parts of the image up close and merges the results "
+                     "with the whole-image scan. Finds more small fractures but also more false "
+                     "alarms, and takes about 4-6x longer. Boxes found only in a tile are drawn in blue."
             )
 
             self.use_clf = st.toggle(
@@ -472,13 +482,15 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
         """Run YOLOv7 inference on the current image and store the result."""
         self.conf_thres = self.conf_selection
 
-        with st.spinner('🤖 Analyzing X-ray...'):
-            self.load_cv2mat(st.session_state.current_image)
+        rgb = st.session_state.current_image
+        with st.spinner('🤖 Analyzing X-ray...' + (' (high-sensitivity scan)' if self.use_tiles else '')):
             with torch.inference_mode():
-                self.inference()
+                dets = tiled_inference.detect(self, rgb, tiles=self.use_tiles)
 
-        st.session_state.predictions = self.predicted_bboxes_PascalVOC
-        st.session_state.result_image = Image.fromarray(self.image).convert('RGB')
+        # Same layout as before: (name, x0, y0, x1, y1, score), now in original image pixels
+        st.session_state.predictions = [[d["label"], *d["box"], d["confidence"]] for d in dets]
+        st.session_state.pred_sources = [d["source"] for d in dets]
+        st.session_state.result_image = Image.fromarray(tiled_inference.draw(rgb, dets)).convert('RGB')
 
         st.session_state.clf_result = None
         st.session_state.clf_error = None
@@ -492,7 +504,7 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
         st.session_state.result_key = self._result_key()
 
     def _result_key(self):
-        return (st.session_state.image_key, self.conf_selection, self.use_clf)
+        return (st.session_state.image_key, self.conf_selection, self.use_clf, self.use_tiles)
 
     def display_results(self):
         """Display detection results in dashboard format."""
@@ -509,7 +521,7 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
         # Status based on YOLO boxes plus the second-opinion classifier
         clf = st.session_state.clf_result
         code, status, explanation = combine(fracture_count, clf)
-        flagged = code in ("agree_fracture", "yolo_fracture", "clf_fracture")
+        flagged = code in ("agree_fracture", "yolo_fracture", "clf_fracture") or (code == "yolo_only" and fracture_count > 0)
         status_color = "🔴" if flagged else ("🟡" if code == "unsure" else "🟢")
 
         # Display metrics row
@@ -564,11 +576,13 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
             with st.expander("📋 Detailed Detection Results"):
                 # Create data for table
                 table_data = []
-                for i, pred in enumerate(predictions, 1):
+                sources = st.session_state.get("pred_sources") or ["full"] * len(predictions)
+                for i, (pred, src) in enumerate(zip(predictions, sources), 1):
                     table_data.append({
                         "#": i,
                         "Class": pred[0],
                         "Confidence": f"{pred[-1] * 100:.2f}%",
+                        "Found in": "whole image" if src == "full" else f"close-up {src[4:]}",
                         "Bounding Box": f"({pred[1]:.0f}, {pred[2]:.0f}) → ({pred[3]:.0f}, {pred[4]:.0f})"
                     })
 
