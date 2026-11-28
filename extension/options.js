@@ -51,7 +51,7 @@ $("test").addEventListener("click", async () => {
   try {
     const res = await fetch(`${s.apiUrl}/health`, { headers: s.apiKey ? { "X-API-Key": s.apiKey } : {} });
     if (res.status === 401) return say("Sunucuya ulaşıldı ama API anahtarı hatalı.", false);
-    if (!res.ok) return say(`Sunucu yanıtı: ${res.status}. Space uyanıyor olabilir, biraz sonra tekrar deneyin.`, false);
+    if (!res.ok) return say(`Sunucu yanıtı: ${res.status}. Sunucu uyanıyor olabilir, biraz sonra tekrar deneyin.`, false);
     const j = await res.json();
     say(j.model_loaded ? "Bağlantı başarılı, model hazır." : "Bağlantı başarılı, model yükleniyor.", true);
   } catch (_) {

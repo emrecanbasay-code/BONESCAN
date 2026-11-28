@@ -1,5 +1,5 @@
-# BoneScan analiz API'si. Hugging Face Spaces (Docker SDK) ve benzeri
-# ortamlarda çalışır. Streamlit uygulaması bu dosyayı kullanmaz.
+# BoneScan analiz API'si. Google Cloud Run, Hugging Face Spaces ya da
+# hastane içi bir sunucuda çalışır. Streamlit uygulaması bu dosyayı kullanmaz.
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -29,4 +29,4 @@ COPY --chown=user api ./api
 USER user
 
 EXPOSE 7860
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "7860", "--workers", "1"]
+CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-7860} --workers 1"]

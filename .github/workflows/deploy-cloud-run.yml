@@ -1,0 +1,93 @@
+name: Deploy API to Google Cloud Run
+
+# Gerekli ayarlar (GitHub > Settings > Secrets and variables > Actions).
+# Hepsini deploy/gcp/setup.sh Cloud Shell'de üretir:
+#   Secret   GCP_SA_KEY         Servis hesabı JSON anahtarı
+#   Variable GCP_PROJECT_ID     Google Cloud proje kimliği
+#   Variable GCP_REGION         (isteğe bağlı) varsayılan europe-west1
+#   Secret   BONESCAN_API_KEY   Eklentinin göndereceği anahtar
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "api/**"
+      - "models/**"
+      - "utils/**"
+      - "weights/**"
+      - "singleinference_yolov7.py"
+      - "Dockerfile"
+      - "requirements-api.txt"
+      - ".github/workflows/deploy-cloud-run.yml"
+
+env:
+  SERVICE: bonescan-api
+  REPO: bonescan
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check configuration
+        id: cfg
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+        run: |
+          if [ -z "$GCP_SA_KEY" ] || [ -z "$GCP_PROJECT_ID" ]; then
+            echo "::warning::GCP_SA_KEY veya GCP_PROJECT_ID ayarlı değil, deploy atlanıyor."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "region=${GCP_REGION:-europe-west1}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.skip != 'true'
+        with:
+          lfs: true
+
+      - name: Verify model weights
+        if: steps.cfg.outputs.skip != 'true'
+        run: test "$(stat -c %s weights/best.pt)" -gt 1000000 || { echo "best.pt LFS'ten inmedi"; exit 1; }
+
+      - uses: google-github-actions/auth@v2
+        if: steps.cfg.outputs.skip != 'true'
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+        if: steps.cfg.outputs.skip != 'true'
+
+      - name: Build and push image
+        if: steps.cfg.outputs.skip != 'true'
+        id: img
+        env:
+          REGION: ${{ steps.cfg.outputs.region }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          IMAGE="$REGION-docker.pkg.dev/$PROJECT/$REPO/$SERVICE:${GITHUB_SHA::7}"
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Cloud Run
+        if: steps.cfg.outputs.skip != 'true'
+        env:
+          REGION: ${{ steps.cfg.outputs.region }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          IMAGE: ${{ steps.img.outputs.image }}
+          BONESCAN_API_KEY: ${{ secrets.BONESCAN_API_KEY }}
+        run: |
+          gcloud run deploy "$SERVICE" \
+            --project "$PROJECT" --region "$REGION" --image "$IMAGE" \
+            --port 7860 --cpu 2 --memory 4Gi --cpu-boost \
+            --min-instances 0 --max-instances 2 --concurrency 4 --timeout 120 \
+            --allow-unauthenticated \
+            --update-env-vars "BONESCAN_API_KEY=${BONESCAN_API_KEY}" \
+            --quiet
+          URL=$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format 'value(status.url)')
+          echo "### API adresi: $URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "Eklenti ayarlarına bu adresi girin." >> "$GITHUB_STEP_SUMMARY"
+          echo "API adresi: $URL"
