@@ -1,0 +1,32 @@
+# BoneScan analiz API'si. Hugging Face Spaces (Docker SDK) ve benzeri
+# ortamlarda çalışır. Streamlit uygulaması bu dosyayı kullanmaz.
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    OMP_NUM_THREADS=2 \
+    MPLCONFIGDIR=/tmp/mpl
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --index-url https://download.pytorch.org/whl/cpu \
+        torch==2.4.1 torchvision==0.19.1
+
+COPY requirements-api.txt /tmp/requirements-api.txt
+RUN pip install -r /tmp/requirements-api.txt
+
+# Hugging Face Spaces kullanıcı kimliği 1000 ile çalıştırır
+RUN useradd -m -u 1000 user
+WORKDIR /home/user/app
+COPY --chown=user singleinference_yolov7.py ./
+COPY --chown=user models ./models
+COPY --chown=user utils ./utils
+COPY --chown=user weights ./weights
+COPY --chown=user api ./api
+USER user
+
+EXPOSE 7860
+CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "7860", "--workers", "1"]

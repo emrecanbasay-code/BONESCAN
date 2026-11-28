@@ -1,0 +1,7 @@
+.git
+.github
+.devcontainer
+.vscode
+extension
+test_images
+**/__pycache__

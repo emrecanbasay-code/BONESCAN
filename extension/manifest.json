@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "BoneScan - Ekrandan Kırık Analizi",
+  "short_name": "BoneScan",
+  "version": "1.0.0",
+  "description": "Ekrandaki röntgen görüntüsünü tek tuşla yakalar, seçilen alanı BoneScan modeline gönderir ve sonucu gösterir.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://*.hf.space/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Ekrandaki görüntüyü analiz et (Alt+Shift+B)",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+B",
+        "mac": "Alt+Shift+B"
+      },
+      "description": "Ekrandaki görüntüyü analiz et"
+    }
+  },
+  "options_page": "options.html",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
