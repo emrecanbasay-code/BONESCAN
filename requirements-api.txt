@@ -1,0 +1,17 @@
+# BoneScan analiz API'si (FastAPI) bağımlılıkları.
+# torch/torchvision CPU sürümleri Dockerfile içinde ayrıca kurulur.
+numpy<2.0.0
+opencv-python-headless
+Pillow
+PyYAML
+matplotlib
+pandas
+seaborn
+scipy
+tqdm
+requests
+# models/experimental.py st.cache_resource kullandığı için gerekli
+streamlit>=1.18
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9

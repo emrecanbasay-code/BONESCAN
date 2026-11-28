@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>BoneScan Ayarları</title>
+  <style>
+    body { font-family: system-ui, "Segoe UI", Roboto, sans-serif; background: #f8f9fa; color: #212529; margin: 0; }
+    main { max-width: 560px; margin: 40px auto; background: #fff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,.08); padding: 28px; }
+    h1 { color: #004a99; font-size: 22px; margin: 0 0 4px; }
+    p.sub { color: #6c757d; margin: 0 0 20px; font-size: 14px; }
+    label { display: block; font-weight: 600; font-size: 14px; margin: 16px 0 6px; }
+    input, select { width: 100%; padding: 9px 10px; border: 1px solid #ced4da; border-radius: 8px; font-size: 14px; box-sizing: border-box; }
+    .hint { color: #6c757d; font-size: 12px; margin-top: 4px; }
+    .row { display: flex; gap: 8px; margin-top: 22px; }
+    button { background: #004a99; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; }
+    button.sec { background: #e9ecef; color: #212529; }
+    #msg { margin-top: 14px; font-size: 14px; min-height: 20px; }
+    .ok { color: #2e7d32; } .bad { color: #c62828; }
+    ul { padding-left: 18px; color: #495057; font-size: 13px; line-height: 1.6; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>🦴 BoneScan Ayarları</h1>
+  <p class="sub">Eklenti ikonuna veya <b>Alt+Shift+B</b>'ye basınca ekran yakalanır, seçtiğiniz alan bu sunucuya gönderilir.</p>
+
+  <label for="apiUrl">API adresi</label>
+  <input id="apiUrl" type="url" placeholder="https://kullaniciadi-bonescan-api.hf.space">
+  <div class="hint">Hugging Face Space adresi ya da hastane içi sunucunun adresi.</div>
+
+  <label for="apiKey">API anahtarı</label>
+  <input id="apiKey" type="password" placeholder="Sunucuda BONESCAN_API_KEY ayarlıysa girin">
+
+  <label for="conf">Tespit eşiği (güven)</label>
+  <select id="conf"></select>
+  <div class="hint">Düşük eşik daha hassas, ama daha fazla yanlış pozitif verir. Streamlit uygulamasının varsayılanı 0.05.</div>
+
+  <div class="row">
+    <button id="save">Kaydet</button>
+    <button id="test" class="sec">Bağlantıyı test et</button>
+  </div>
+  <div id="msg"></div>
+
+  <ul>
+    <li>Kısayolu değiştirmek için: <code>chrome://extensions/shortcuts</code></li>
+    <li>Hasta adı ve kimlik bilgilerinin gönderilmemesi için yalnızca röntgen alanını seçin.</li>
+    <li>Görüntüler sunucuda saklanmaz. Tanı amaçlı değildir.</li>
+  </ul>
+</main>
+<script type="module" src="options.js"></script>
+</body>
+</html>
