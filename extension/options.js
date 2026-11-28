@@ -13,6 +13,7 @@ function readForm() {
     apiUrl: $("apiUrl").value.trim().replace(/\/+$/, ""),
     apiKey: $("apiKey").value.trim(),
     conf: parseFloat($("conf").value),
+    tta: $("tta").checked,
   };
 }
 
@@ -33,6 +34,7 @@ async function init() {
   $("apiUrl").value = s.apiUrl;
   $("apiKey").value = s.apiKey;
   $("conf").value = String(s.conf ?? DEFAULTS.conf);
+  $("tta").checked = s.tta ?? DEFAULTS.tta;
 }
 
 $("save").addEventListener("click", async () => {

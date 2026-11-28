@@ -41,6 +41,8 @@ IMG_SIZE = int(os.environ.get("BONESCAN_IMG_SIZE", "2560"))
 DEFAULT_CONF = 0.05  # Streamlit uygulamasındaki varsayılan eşik
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_SIDE = 4096
+MIN_LONG_SIDE = 640  # küçük ekran yakalamaları bu boyuta büyütülür
+LOW_RES_WARN = 500   # bunun altındaki yakalamalarda kullanıcı uyarılır
 
 log = logging.getLogger("bonescan.api")
 
@@ -79,41 +81,97 @@ def check_key(x_api_key):
         raise HTTPException(status_code=401, detail="Geçersiz API anahtarı")
 
 
-def analyze(rgb: np.ndarray, conf: float) -> dict:
-    """Streamlit uygulamasıyla aynı ön işleme ve çıkarım akışı."""
+def _run_once(model, rgb: np.ndarray) -> list:
+    """Tek çıkarım; kutuları giriş görüntüsünün piksel koordinatlarında döner."""
+    model.load_cv2mat(rgb)
+    model.inference()
+    ratio = model.ratio
+    dw, dh = model.dwdh
+    h, w = rgb.shape[:2]
+    out = []
+    for name, x0, y0, x1, y1, score in model.predicted_bboxes_PascalVOC:
+        box = [(x0 - dw) / ratio, (y0 - dh) / ratio, (x1 - dw) / ratio, (y1 - dh) / ratio]
+        box = [min(max(box[0], 0), w), min(max(box[1], 0), h), min(max(box[2], 0), w), min(max(box[3], 0), h)]
+        out.append({"label": name, "confidence": float(score), "box": box})
+    return out
+
+
+def _iou(a, b) -> float:
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _merge(dets: list, iou_thres: float = 0.45) -> list:
+    """Orijinal ve çevrilmiş taramadaki örtüşen kutuları birleştir (en yüksek skoru tut)."""
+    keep = []
+    for d in sorted(dets, key=lambda d: d["confidence"], reverse=True):
+        if all(_iou(d["box"], k["box"]) < iou_thres for k in keep):
+            keep.append(d)
+    return keep
+
+
+def _draw(rgb: np.ndarray, dets: list) -> np.ndarray:
+    img = rgb.copy()
+    thick = max(2, round(max(img.shape[:2]) / 400))
+    font = max(0.5, max(img.shape[:2]) / 1000)
+    for d in dets:
+        x0, y0, x1, y1 = [int(round(v)) for v in d["box"]]
+        cv2.rectangle(img, (x0, y0), (x1, y1), (0, 200, 255), thick)
+        cv2.putText(img, f'{d["label"]} {d["confidence"]:.2f}', (x0, max(12, y0 - 4)),
+                    cv2.FONT_HERSHEY_SIMPLEX, font, (255, 255, 255), thick)
+    return img
+
+
+def analyze(rgb: np.ndarray, conf: float, tta: bool = False) -> dict:
+    """Streamlit uygulamasıyla aynı ön işleme ve model.
+
+    Ekran yakalamaları genelde küçük olduğu için (ör. 281x416), uzun kenarı
+    MIN_LONG_SIDE'dan kısa görüntüler önce LANCZOS ile büyütülür; ardından
+    model bunları zaten 640'a ölçekliyor. İsteğe bağlı TTA, yatay çevrilmiş
+    görüntüyü de tarayıp sonuçları birleştirir (hassasiyeti artırır).
+    """
+    orig_h, orig_w = rgb.shape[:2]
+    upscaled = False
+    if max(orig_h, orig_w) < MIN_LONG_SIDE:
+        s = MIN_LONG_SIDE / max(orig_h, orig_w)
+        rgb = np.array(Image.fromarray(rgb).resize((round(orig_w * s), round(orig_h * s)), Image.LANCZOS))
+        upscaled = True
+    h, w = rgb.shape[:2]
+
     with _lock:
         model = get_model()
         model.conf_thres = conf
         t0 = time.perf_counter()
-        model.load_cv2mat(rgb)
-        model.inference()
+        dets = _run_once(model, np.ascontiguousarray(rgb))
+        if tta:
+            for d in _run_once(model, np.ascontiguousarray(rgb[:, ::-1])):
+                x0, y0, x1, y1 = d["box"]
+                d["box"] = [w - x1, y0, w - x0, y1]
+                dets.append(d)
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
-        ratio = model.ratio
-        dw, dh = model.dwdh
-        h, w = rgb.shape[:2]
-        detections = []
-        for name, x0, y0, x1, y1, score in model.predicted_bboxes_PascalVOC:
-            box = [(x0 - dw) / ratio, (y0 - dh) / ratio, (x1 - dw) / ratio, (y1 - dh) / ratio]
-            box = [
-                int(round(min(max(box[0], 0), w))),
-                int(round(min(max(box[1], 0), h))),
-                int(round(min(max(box[2], 0), w))),
-                int(round(min(max(box[3], 0), h))),
-            ]
-            detections.append({"label": name, "confidence": float(score), "box": box})
-        annotated = model.image.copy()
+    dets = _merge(dets)
+    annotated = _draw(rgb, dets)
+    for d in dets:
+        d["box"] = [int(round(v)) for v in d["box"]]
 
-    detections.sort(key=lambda d: d["confidence"], reverse=True)
     ok, buf = cv2.imencode(".jpg", cv2.cvtColor(annotated, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 90])
     if not ok:
         raise HTTPException(status_code=500, detail="Sonuç görüntüsü oluşturulamadı")
     return {
-        "count": len(detections),
-        "max_confidence": detections[0]["confidence"] if detections else 0.0,
-        "detections": detections,
-        "width": w,
-        "height": h,
+        "count": len(dets),
+        "max_confidence": dets[0]["confidence"] if dets else 0.0,
+        "detections": dets,
+        "width": orig_w,
+        "height": orig_h,
+        "analyzed_width": w,
+        "analyzed_height": h,
+        "upscaled": upscaled,
+        "low_resolution": max(orig_h, orig_w) < LOW_RES_WARN,
+        "tta": tta,
         "conf_threshold": conf,
         "inference_ms": elapsed_ms,
         "annotated_image": "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode(),
@@ -135,6 +193,7 @@ def health(x_api_key: str | None = Header(default=None)):
 def predict(
     image: UploadFile = File(...),
     conf: float = Form(DEFAULT_CONF),
+    tta: bool = Form(False),
     x_api_key: str | None = Header(default=None),
 ):
     check_key(x_api_key)
@@ -156,4 +215,4 @@ def predict(
     if min(img.size) < 32:
         raise HTTPException(status_code=422, detail="Seçilen alan çok küçük")
 
-    return analyze(np.array(img), conf)
+    return analyze(np.array(img), conf, tta)

@@ -58,6 +58,8 @@
         @keyframes r { to { transform: rotate(360deg); } }
         .center { text-align: center; color: #495057; }
         .err { color: #c62828; font-weight: 600; }
+        .warn { background: #fff8e1; border: 1px solid #ffe08a; color: #7a5a00; border-radius: 8px; padding: 8px 10px;
+                font-size: 13px; margin-bottom: 10px; line-height: 1.4; }
       </style>
       <div class="stage">
         <canvas class="bg"></canvas>
@@ -197,7 +199,9 @@
     showPanel(`
       <p class="status ${found ? "pos" : "neg"}">${found ? `🔴 ${res.count} olası kırık bulundu` : "🟢 Kırık saptanmadı"}</p>
       <div class="meta">${found ? `En yüksek güven: ${pct(res.max_confidence)} · ` : ""}Eşik: ${res.conf_threshold}
-        · ${(res.inference_ms / 1000).toFixed(1)} sn · ${res.width}×${res.height}px</div>
+        · ${(res.inference_ms / 1000).toFixed(1)} sn · ${res.width}×${res.height}px${res.tta ? " · çift tarama" : ""}</div>
+      ${res.low_resolution ? `<div class="warn">⚠️ Görüntü ekranda küçük olduğu için düşük çözünürlükte yakalandı (${res.width}×${res.height}px).
+        Sonuç güvenilir olmayabilir. PACS'ta görüntüyü büyütüp (tam ekran veya yakınlaştırma) tekrar deneyin.</div>` : ""}
       <canvas class="result"></canvas>
       ${found ? `<table><thead><tr><th>#</th><th>Sınıf</th><th>Güven</th></tr></thead><tbody>${rows}</tbody></table>` : ""}`);
     // Sonuç görüntüsünü sayfanın CSP'sinden etkilenmeden canvas'a çiz
