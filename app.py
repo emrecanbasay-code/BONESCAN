@@ -9,6 +9,8 @@ from PIL import Image
 from io import BytesIO
 import numpy as np
 import cv2
+import hashlib
+import torch
 from streamlit_paste_button import paste_image_button as pbutton
 
 st.set_page_config(
@@ -183,6 +185,69 @@ st.markdown(
         font-weight: 600;
     }
 
+    /* Quick capture guide */
+    .guide-card {
+        background: var(--card-bg);
+        border-radius: var(--border-radius);
+        box-shadow: var(--shadow);
+        padding: 1.25rem 1.5rem;
+        border-left: 4px solid var(--medical-blue);
+    }
+
+    .guide-card h4 {
+        color: var(--medical-blue);
+        margin: 0 0 0.9rem 0;
+        font-weight: 700;
+    }
+
+    .guide-step {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.75rem;
+        margin-bottom: 0.85rem;
+    }
+
+    .guide-step:last-child { margin-bottom: 0; }
+
+    .step-num {
+        flex: 0 0 1.75rem;
+        height: 1.75rem;
+        border-radius: 50%;
+        background: var(--medical-blue);
+        color: #fff;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.9rem;
+    }
+
+    .step-body { color: var(--text-primary); line-height: 1.5; }
+    .step-body small { color: var(--text-secondary); }
+
+    kbd {
+        display: inline-block;
+        min-width: 1.6rem;
+        padding: 0.1rem 0.45rem;
+        margin: 0 0.1rem;
+        border: 1px solid #c8ced6;
+        border-bottom-width: 3px;
+        border-radius: 6px;
+        background: #f1f3f5;
+        color: #212529;
+        font-family: 'Inter', sans-serif;
+        font-size: 0.85rem;
+        font-weight: 600;
+        text-align: center;
+    }
+
+    .paste-hint {
+        color: var(--text-secondary);
+        font-size: 0.85rem;
+        text-align: center;
+        margin-top: 0.4rem;
+    }
+
     /* Hide default streamlit elements */
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
@@ -230,14 +295,26 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
 
     def init_session_state(self):
         """Initialize Streamlit session state variables."""
-        if 'image_uploaded' not in st.session_state:
-            st.session_state.image_uploaded = False
-        if 'prediction_made' not in st.session_state:
-            st.session_state.prediction_made = False
-        if 'current_image' not in st.session_state:
-            st.session_state.current_image = None
-        if 'predictions' not in st.session_state:
-            st.session_state.predictions = None
+        defaults = {
+            'current_image': None,   # RGB numpy array being shown/analyzed
+            'image_key': None,       # hash of current_image
+            'paste_key': None,       # hash of the last pasted image we saw
+            'upload_key': None,      # file_id of the last uploaded file we saw
+            'result_key': None,      # (image_key, conf) the stored result belongs to
+            'predictions': None,
+            'result_image': None,
+        }
+        for k, v in defaults.items():
+            if k not in st.session_state:
+                st.session_state[k] = v
+
+    @staticmethod
+    def _hash_image(arr):
+        return hashlib.sha1(arr.tobytes()).hexdigest() + str(arr.shape)
+
+    def _set_image(self, arr):
+        st.session_state.current_image = arr
+        st.session_state.image_key = self._hash_image(arr)
 
     def render_header(self):
         """Render application header."""
@@ -282,96 +359,115 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
             st.caption("⚠️ **Not for medical diagnosis**")
             st.caption("This tool is for research and educational purposes only.")
 
+    def render_capture_guide(self):
+        """Step-by-step guide: screenshot shortcut -> paste -> automatic analysis."""
+        st.markdown(
+            """
+            <div class="guide-card">
+                <h4>⚡ Analyze in 3 steps</h4>
+                <div class="guide-step">
+                    <div class="step-num">1</div>
+                    <div class="step-body">
+                        Take a screenshot of the X-ray<br>
+                        <b>Windows:</b> <kbd>⊞ Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd><br>
+                        <b>Mac:</b> <kbd>⌘ Cmd</kbd>+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd>
+                    </div>
+                </div>
+                <div class="guide-step">
+                    <div class="step-num">2</div>
+                    <div class="step-body">
+                        Drag a box around the X-ray only<br>
+                        <small>It is copied to the clipboard automatically. Leave out names and patient details.</small>
+                    </div>
+                </div>
+                <div class="guide-step">
+                    <div class="step-num">3</div>
+                    <div class="step-body">
+                        Click <b>📋 Paste X-Ray</b>. Analysis starts on its own.<br>
+                        <small>You can also right-click an image in the browser → <i>Copy image</i>, or upload a file.</small>
+                    </div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
     def get_input_panel(self):
-        """Render input panel for file upload and paste functionality."""
-        col1, col2 = st.columns([2, 1])
+        """Render paste button, file uploader and capture guide.
 
-        with col1:
-            uploaded_img = st.file_uploader(
-                '📁 Upload X-Ray Image',
-                type=['jpg', 'jpeg', 'png'],
-                label_visibility="collapsed"
-            )
+        A new image (pasted or uploaded) replaces the current one; analysis is
+        triggered automatically in main().
+        """
+        col_guide, col_input = st.columns([3, 2], gap="large")
 
-        with col2:
-            st.write("")
+        with col_guide:
+            self.render_capture_guide()
+
+        with col_input:
             paste_result = pbutton(
-                label="📋 Paste",
+                label="📋 Paste X-Ray",
                 text_color="#ffffff",
                 background_color="#004a99",
                 hover_background_color="#003366",
                 key="paste_btn",
                 errors="raise",
             )
+            st.markdown('<div class="paste-hint">or upload a file</div>', unsafe_allow_html=True)
+            uploaded_img = st.file_uploader(
+                '📁 Upload X-Ray Image',
+                type=['jpg', 'jpeg', 'png'],
+                label_visibility="collapsed"
+            )
 
-        # Handle pasted image
+        # The paste component keeps returning its last image on every rerun, so
+        # only react when the pasted image actually changes.
         if paste_result.image_data is not None:
-            st.session_state.current_image = np.array(paste_result.image_data.convert('RGB'))
-            st.session_state.image_uploaded = True
-            st.session_state.prediction_made = False
-            return st.session_state.current_image
+            arr = np.array(paste_result.image_data.convert('RGB'))
+            key = self._hash_image(arr)
+            if key != st.session_state.paste_key:
+                st.session_state.paste_key = key
+                self._set_image(arr)
 
-        # Handle uploaded image
-        if uploaded_img is not None:
-            img_data = uploaded_img.getvalue()
-            img = Image.open(BytesIO(img_data))
-            st.session_state.current_image = np.array(img.convert('RGB'))
-            st.session_state.image_uploaded = True
-            st.session_state.prediction_made = False
-            return st.session_state.current_image
+        if uploaded_img is not None and uploaded_img.file_id != st.session_state.upload_key:
+            st.session_state.upload_key = uploaded_img.file_id
+            img = Image.open(BytesIO(uploaded_img.getvalue()))
+            self._set_image(np.array(img.convert('RGB')))
 
-        return None
+        return st.session_state.current_image
 
     def render_empty_state(self):
-        """Render empty state when no image is uploaded."""
+        """Render empty state when no image is provided yet."""
         st.markdown(
             """
             <div class="input-card">
-                <div style="font-size: 3rem; margin-bottom: 1rem;">📷</div>
-                <h3 style="color: var(--text-primary); margin-bottom: 0.5rem;">
-                    Upload an X-Ray Image
+                <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🩻</div>
+                <h3 style="color: var(--text-primary); margin-bottom: 0.25rem;">
+                    Waiting for an X-ray
                 </h3>
-                <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
-                    Supported formats: JPG, PNG, JPEG
-                </p>
-                <p style="color: var(--text-secondary); font-size: 0.9rem;">
-                    Or paste an image directly from your clipboard
+                <p style="color: var(--text-secondary); margin: 0;">
+                    Results appear here automatically after you paste or upload an image.
                 </p>
             </div>
             """,
             unsafe_allow_html=True
         )
 
-        st.info("💡 **Tip:** Use `Windows + Shift + S` to take a screenshot on Windows, then paste here.")
-
-    def render_image_preview(self):
-        """Render preview of uploaded image."""
-        if st.session_state.current_image is not None:
-            st.markdown("### 📸 Uploaded Image")
-            st.image(
-                st.session_state.current_image,
-                use_container_width=True,
-                output_format="auto"
-            )
-
     def run_prediction(self):
-        """Run YOLOv7 inference on the uploaded image."""
+        """Run YOLOv7 inference on the current image and store the result."""
         self.conf_thres = self.conf_selection
 
-        with st.spinner('🔄 Processing X-ray image...'):
+        with st.spinner('🤖 Analyzing X-ray...'):
             self.load_cv2mat(st.session_state.current_image)
+            with torch.inference_mode():
+                self.inference()
 
-        with st.spinner('🤖 AI Analyzing...'):
-            self.inference()
-
-        # Store predictions in session state
         st.session_state.predictions = self.predicted_bboxes_PascalVOC
-        st.session_state.prediction_made = True
         st.session_state.result_image = Image.fromarray(self.image).convert('RGB')
+        st.session_state.result_key = (st.session_state.image_key, self.conf_selection)
 
     def display_results(self):
         """Display detection results in dashboard format."""
-        if not st.session_state.prediction_made:
+        if st.session_state.predictions is None:
             return
 
         predictions = st.session_state.predictions
@@ -443,39 +539,25 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
             st.success("✅ No fractures detected in the uploaded X-ray image.")
 
     def main(self):
-        """Main application flow."""
-        # Initialize session state
+        """Main application flow: new image -> automatic analysis -> results."""
         self.init_session_state()
-
-        # Render header
         self.render_header()
-
-        # Render sidebar
         self.render_sidebar()
 
-        # Input section
-        st.markdown("### 📤 Image Input")
+        self.get_input_panel()
 
-        image = self.get_input_panel()
-
-        # Show content based on state
-        if not st.session_state.image_uploaded:
+        if st.session_state.current_image is None:
+            st.markdown("")
             self.render_empty_state()
-        else:
-            # Show predict button
-            st.markdown("---")
-            predict_col = st.columns([1, 2, 1])[1]
-            with predict_col:
-                if st.button('🔍 Run AI Analysis', type='primary', use_container_width=True):
-                    self.run_prediction()
+            return
 
-            # Show results if prediction made
-            if st.session_state.prediction_made:
-                st.markdown("---")
-                self.display_results()
-            else:
-                # Just show image preview before prediction
-                self.render_image_preview()
+        # Analyze automatically whenever the image or the threshold changes.
+        if st.session_state.result_key != (st.session_state.image_key, self.conf_selection):
+            self.run_prediction()
+
+        st.markdown("---")
+        self.display_results()
+
 
 
 if __name__ == '__main__':
