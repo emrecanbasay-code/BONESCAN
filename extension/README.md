@@ -8,7 +8,7 @@ BoneScan API'sine gönderilir ve sonuç sağdaki panelde gösterilir.
 
 1. Chrome'da `chrome://extensions` adresini açın, sağ üstten **Geliştirici modu**nu açın.
 2. **Paketlenmemiş öğe yükle** ile bu `extension/` klasörünü seçin.
-3. Açılan ayarlar sayfasına API adresini (örn. `https://kullaniciadi-bonescan-api.hf.space`)
+3. Açılan ayarlar sayfasına API adresini (Cloud Run deploy özetindeki `https://bonescan-api-....run.app` adresi)
    ve API anahtarını girip **Kaydet**, ardından **Bağlantıyı test et**'e basın.
 
 ## Hastane bilgisayarlarına dağıtım
@@ -26,6 +26,6 @@ Hastane Chrome'unda geliştirici modu genelde kapalıdır. İki seçenek:
 
 - Yalnızca seçtiğiniz alan gönderilir. Hasta adı / TC görünen bölgeleri seçime dahil etmeyin.
 - API görüntüleri diske yazmaz ve loglamaz; bağlantı HTTPS'tir.
-- Hugging Face sunucuları yurt dışındadır. KVKK açısından kurum onayı alınması önerilir;
-  aynı Docker imajı hastane içi bir sunucuda da çalışır.
+- Cloud Run sunucusu varsayılan olarak Belçika'dadır (europe-west1), yani yurt dışıdır.
+  KVKK açısından kurum onayı alınması önerilir; aynı Docker imajı hastane içi bir sunucuda da çalışır.
 - Tanı amaçlı değildir.

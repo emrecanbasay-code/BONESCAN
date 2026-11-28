@@ -69,7 +69,7 @@ async function analyze(imageDataUrl) {
     try { detail = (await res.json()).detail || ""; } catch (_) { /* yoksay */ }
     if (res.status === 401) throw new Error("API anahtarı hatalı. Ayarları kontrol edin.");
     if (res.status === 503 || res.status === 502)
-      throw new Error("Sunucu uyanıyor olabilir (Hugging Face uyku modu). 1-2 dakika sonra tekrar deneyin.");
+      throw new Error("Sunucu uyanıyor olabilir. Birkaç saniye sonra tekrar deneyin.");
     throw new Error(detail ? `Sunucu hatası: ${detail}` : `Sunucu hatası (${res.status})`);
   }
   return await res.json();
