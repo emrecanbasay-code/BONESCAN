@@ -18,3 +18,22 @@ PACS gibi tarayıcıda açılan görüntüleri tek tuşla analiz etmek için:
 
 Streamlit uygulaması (`app.py`) bu eklemelerden etkilenmez.
 
+
+## Model karşılaştırması (FracAtlas)
+
+`tools/benchmark_models.py`, mevcut YOLOv7'yi ultralytics tabanlı aday modellerle
+aynı grafilerde karşılaştırır (duyarlılık, özgüllük, konum isabeti, AUC, CPU süresi).
+Uygulamaya dokunmaz.
+
+```bash
+pip install ultralytics   # yalnızca aday modeller için
+# FracAtlas: https://doi.org/10.6084/m9.figshare.22363012 (CC BY 4.0) indirip açın
+python tools/benchmark_models.py --fracatlas ~/FracAtlas \
+    --model yolov7=weights/best.pt \
+    --model ju_yolov8=ultralytics:ju_yolov8_best.pt \
+    --limit 400
+```
+
+RuiyangJu YOLOv8 ağırlığı:
+https://github.com/RuiyangJu/Bone_Fracture_Detection_YOLOv8/releases/download/Trained_model/best.pt
+Sonuçlar `benchmark_out/rapor.md` dosyasına yazılır.
