@@ -10,15 +10,15 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 });
 
 chrome.action.onClicked.addListener(async (tab) => {
-  const { apiUrl } = await getSettings();
+  const { apiUrl, autoSelect, maskText } = await getSettings();
   if (!apiUrl) {
     chrome.runtime.openOptionsPage();
     return;
   }
   try {
     const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
-    await chrome.tabs.sendMessage(tab.id, { type: "bonescan:start", dataUrl });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["autodetect.js", "content.js"] });
+    await chrome.tabs.sendMessage(tab.id, { type: "bonescan:start", dataUrl, autoSelect, maskText });
   } catch (err) {
     console.error("BoneScan yakalama hatası", err);
     flashBadge("!");

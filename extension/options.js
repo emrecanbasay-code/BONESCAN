@@ -14,6 +14,8 @@ function readForm() {
     apiKey: $("apiKey").value.trim(),
     conf: parseFloat($("conf").value),
     tta: $("tta").checked,
+    autoSelect: $("autoSelect").checked,
+    maskText: $("maskText").checked,
   };
 }
 
@@ -35,6 +37,8 @@ async function init() {
   $("apiKey").value = s.apiKey;
   $("conf").value = String(s.conf ?? DEFAULTS.conf);
   $("tta").checked = s.tta ?? DEFAULTS.tta;
+  $("autoSelect").checked = s.autoSelect ?? DEFAULTS.autoSelect;
+  $("maskText").checked = s.maskText ?? DEFAULTS.maskText;
 }
 
 $("save").addEventListener("click", async () => {
