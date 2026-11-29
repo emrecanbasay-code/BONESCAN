@@ -21,12 +21,15 @@ RUN pip install -r /tmp/requirements-api.txt
 # Hugging Face Spaces kullanıcı kimliği 1000 ile çalıştırır
 RUN useradd -m -u 1000 user
 WORKDIR /home/user/app
-COPY --chown=user singleinference_yolov7.py ./
+COPY --chown=user singleinference_yolov7.py tiled_inference.py fracture_classifier.py ./
 COPY --chown=user models ./models
 COPY --chown=user utils ./utils
 COPY --chown=user weights ./weights
 COPY --chown=user api ./api
 USER user
+# ConvNeXt ikinci görüş modelini (yaklaşık 111 MB) imaja göm; açılışta indirme beklenmesin.
+# İndirme başarısız olursa imaj yine kurulur, API açılışta bir kez daha dener.
+RUN python -c "import fracture_classifier as f; f.ensure_model()" || echo 'ConvNeXt indirilemedi; API açılışta deneyecek'
 
 EXPOSE 7860
 CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-7860} --workers 1"]

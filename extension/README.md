@@ -5,6 +5,18 @@ röntgen alanı otomatik bulunup seçili gösterilir. Doğruysa **Enter**'a bas�
 fareyle yeniden çizin (**Esc**: iptal). Otomatik seçim bulamazsa alanı fareyle seçersiniz
 (Enter: tüm ekran). Seçilen alan BoneScan API'sine gönderilir ve sonuç sağdaki panelde gösterilir.
 
+### Sonuç ekranı
+
+Streamlit uygulamasındaki her şey eklentide de var:
+
+- **Durum ve özet:** kırık sayısı, ortalama ve en yüksek güven.
+- **İkinci görüş (ConvNeXt):** grafinin genelinde kırık olasılığı. YOLO kutularını silmez;
+  iki model çeliştiğinde uyarı verir (ör. "sınıflandırıcı kırık diyor ama YOLO yerini bulamadı").
+- **Isı haritası (Grad-CAM):** sonuç görüntüsünün üstündeki kutuyla açılıp kapanır, yeniden analiz yapmaz.
+- **Ayrıntılı sonuçlar:** her kutunun güveni, koordinatı ve hangi taramada bulunduğu.
+- **Yüksek hassasiyetli (parçalı) tarama:** ayarlardan açılır, varsayılan kapalı. Analiz 4-6 kat uzar;
+  yalnız parçalarda bulunan kutular mavi çizilir.
+
 ### Otomatik seçim nasıl çalışır
 
 Model kullanılmaz; `autodetect.js` ekran görüntüsünde şu düzeni arar: solda küçük resim

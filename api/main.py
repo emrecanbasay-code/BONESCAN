@@ -1,7 +1,8 @@
 """BoneScan analiz API'si.
 
-Streamlit uygulamasıyla aynı YOLOv7 modelini kullanan küçük bir FastAPI servisi.
-Chrome eklentisi ekrandan yakaladığı görüntüyü buraya gönderir.
+Streamlit uygulamasıyla aynı modelleri ve aynı akışı kullanan küçük bir FastAPI servisi:
+YOLOv7 kırık tespiti (isteğe bağlı parçalı tarama), ConvNeXt ikinci görüş ve
+Grad-CAM ısı haritası. Chrome eklentisi ekrandan yakaladığı görüntüyü buraya gönderir.
 
 Gizlilik: Görüntüler yalnızca bellekte işlenir; diske yazılmaz, loglanmaz.
 
@@ -9,6 +10,8 @@ Ortam değişkenleri:
   BONESCAN_API_KEY   Ayarlanırsa her istekte X-API-Key başlığı bu değerle eşleşmelidir.
   BONESCAN_WEIGHTS   Model ağırlıkları (varsayılan: weights/best.pt)
   BONESCAN_IMG_SIZE  Model giriş boyutu (varsayılan: 2560, Streamlit uygulamasıyla aynı)
+  BONESCAN_CLF_PATH  ConvNeXt ONNX dosyası (bkz. fracture_classifier.py). Yüklenemezse
+                     ikinci görüş kapanır, YOLO sonuçları yine döner.
 """
 
 import base64
@@ -33,6 +36,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)  # models/ ve utils/ göreli yollarla yükleniyor
 
+import tiled_inference  # noqa: E402
 from singleinference_yolov7 import SingleInference_YOLOV7  # noqa: E402
 
 API_KEY = os.environ.get("BONESCAN_API_KEY", "").strip()
@@ -47,6 +51,8 @@ LOW_RES_WARN = 500   # bunun altındaki yakalamalarda kullanıcı uyarılır
 log = logging.getLogger("bonescan.api")
 
 _model = None
+_clf = None
+_clf_error = None
 _lock = threading.Lock()  # model nesnesi istek başına durum tutuyor, sırayla çalıştır
 
 
@@ -59,14 +65,29 @@ def get_model():
     return _model
 
 
+def get_classifier():
+    """ConvNeXt ikinci görüş; yüklenemezse None (hata _clf_error'da)."""
+    global _clf, _clf_error
+    if _clf is None and _clf_error is None:
+        try:
+            from fracture_classifier import FractureClassifier
+
+            _clf = FractureClassifier()
+        except Exception as e:  # ikinci görüş olmadan devam
+            _clf_error = str(e)
+            log.warning("İkinci görüş kapalı: %s", e)
+    return _clf
+
+
 @asynccontextmanager
 async def lifespan(app):
     get_model()
     log.info("Model yüklendi: %s", WEIGHTS)
+    get_classifier()
     yield
 
 
-app = FastAPI(title="BoneScan API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="BoneScan API", version="1.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -81,100 +102,84 @@ def check_key(x_api_key):
         raise HTTPException(status_code=401, detail="Geçersiz API anahtarı")
 
 
-def _run_once(model, rgb: np.ndarray) -> list:
-    """Tek çıkarım; kutuları giriş görüntüsünün piksel koordinatlarında döner."""
-    model.load_cv2mat(rgb)
-    model.inference()
-    ratio = model.ratio
-    dw, dh = model.dwdh
-    h, w = rgb.shape[:2]
-    out = []
-    for name, x0, y0, x1, y1, score in model.predicted_bboxes_PascalVOC:
-        box = [(x0 - dw) / ratio, (y0 - dh) / ratio, (x1 - dw) / ratio, (y1 - dh) / ratio]
-        box = [min(max(box[0], 0), w), min(max(box[1], 0), h), min(max(box[2], 0), w), min(max(box[3], 0), h)]
-        out.append({"label": name, "confidence": float(score), "box": box})
-    return out
+def _encode(rgb: np.ndarray) -> str:
+    ok, buf = cv2.imencode(".jpg", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if not ok:
+        raise HTTPException(status_code=500, detail="Sonuç görüntüsü oluşturulamadı")
+    return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()
 
 
-def _iou(a, b) -> float:
-    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
-    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
-    inter = ix * iy
-    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
-    return inter / union if union > 0 else 0.0
-
-
-def _merge(dets: list, iou_thres: float = 0.45) -> list:
-    """Orijinal ve çevrilmiş taramadaki örtüşen kutuları birleştir (en yüksek skoru tut)."""
-    keep = []
-    for d in sorted(dets, key=lambda d: d["confidence"], reverse=True):
-        if all(_iou(d["box"], k["box"]) < iou_thres for k in keep):
-            keep.append(d)
-    return keep
-
-
-def _draw(rgb: np.ndarray, dets: list) -> np.ndarray:
-    img = rgb.copy()
-    thick = max(2, round(max(img.shape[:2]) / 400))
-    font = max(0.5, max(img.shape[:2]) / 1000)
-    for d in dets:
-        x0, y0, x1, y1 = [int(round(v)) for v in d["box"]]
-        cv2.rectangle(img, (x0, y0), (x1, y1), (0, 200, 255), thick)
-        cv2.putText(img, f'{d["label"]} {d["confidence"]:.2f}', (x0, max(12, y0 - 4)),
-                    cv2.FONT_HERSHEY_SIMPLEX, font, (255, 255, 255), thick)
-    return img
-
-
-def analyze(rgb: np.ndarray, conf: float, tta: bool = False) -> dict:
-    """Streamlit uygulamasıyla aynı ön işleme ve model.
+def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True) -> dict:
+    """Streamlit uygulamasıyla aynı akış.
 
     Ekran yakalamaları genelde küçük olduğu için (ör. 281x416), uzun kenarı
     MIN_LONG_SIDE'dan kısa görüntüler önce LANCZOS ile büyütülür; ardından
-    model bunları zaten 640'a ölçekliyor. İsteğe bağlı TTA, yatay çevrilmiş
-    görüntüyü de tarayıp sonuçları birleştirir (hassasiyeti artırır).
+    model bunları zaten 640'a ölçekliyor.
+    tiles: tam görüntüye ek olarak örtüşen parçalar da taranır (tiled_inference).
+    clf: ConvNeXt ikinci görüş olasılığı ve Grad-CAM ısı haritası eklenir.
     """
+    from fracture_classifier import combine, heatmap_overlay
+
     orig_h, orig_w = rgb.shape[:2]
     upscaled = False
     if max(orig_h, orig_w) < MIN_LONG_SIDE:
         s = MIN_LONG_SIDE / max(orig_h, orig_w)
         rgb = np.array(Image.fromarray(rgb).resize((round(orig_w * s), round(orig_h * s)), Image.LANCZOS))
         upscaled = True
+    rgb = np.ascontiguousarray(rgb)
     h, w = rgb.shape[:2]
 
+    clf_result, clf_error, clf_ms = None, None, 0
     with _lock:
         model = get_model()
         model.conf_thres = conf
         t0 = time.perf_counter()
-        dets = _run_once(model, np.ascontiguousarray(rgb))
-        if tta:
-            for d in _run_once(model, np.ascontiguousarray(rgb[:, ::-1])):
-                x0, y0, x1, y1 = d["box"]
-                d["box"] = [w - x1, y0, w - x0, y1]
-                dets.append(d)
+        dets = tiled_inference.detect(model, rgb, tiles=tiles)
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        if clf:
+            classifier = get_classifier()
+            if classifier is None:
+                clf_error = _clf_error or "Sınıflandırıcı yüklenemedi"
+            else:
+                t1 = time.perf_counter()
+                try:
+                    clf_result = classifier.predict(rgb)
+                except Exception as e:
+                    clf_error = str(e)
+                clf_ms = int((time.perf_counter() - t1) * 1000)
 
-    dets = _merge(dets)
-    annotated = _draw(rgb, dets)
+    annotated = tiled_inference.draw(rgb, dets)
+    heatmap = None
+    cam = clf_result.get("cam") if clf_result else None
+    if cam is not None:
+        heatmap = _encode(tiled_inference.draw(heatmap_overlay(rgb, cam), dets))
+
+    code, title, explanation = combine(len(dets), clf_result)
+    confs = [d["confidence"] for d in dets]
     for d in dets:
         d["box"] = [int(round(v)) for v in d["box"]]
-
-    ok, buf = cv2.imencode(".jpg", cv2.cvtColor(annotated, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 90])
-    if not ok:
-        raise HTTPException(status_code=500, detail="Sonuç görüntüsü oluşturulamadı")
     return {
         "count": len(dets),
-        "max_confidence": dets[0]["confidence"] if dets else 0.0,
-        "detections": dets,
+        "max_confidence": max(confs) if confs else 0.0,
+        "avg_confidence": float(np.mean(confs)) if confs else 0.0,
+        "detections": dets,  # her birinde label, confidence, box, source ("full" ya da "tileN")
+        "status": {"code": code, "title": title, "explanation": explanation},
+        "classifier": None if clf_result is None else {
+            "probability": clf_result["probability"],
+            "verdict": clf_result["verdict"],
+        },
+        "classifier_error": clf_error,
         "width": orig_w,
         "height": orig_h,
         "analyzed_width": w,
         "analyzed_height": h,
         "upscaled": upscaled,
         "low_resolution": max(orig_h, orig_w) < LOW_RES_WARN,
-        "tta": tta,
+        "tiles": tiles,
         "conf_threshold": conf,
-        "inference_ms": elapsed_ms,
-        "annotated_image": "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode(),
+        "inference_ms": elapsed_ms + clf_ms,
+        "annotated_image": _encode(annotated),
+        "heatmap_image": heatmap,
     }
 
 
@@ -186,14 +191,16 @@ def root():
 @app.get("/health")
 def health(x_api_key: str | None = Header(default=None)):
     check_key(x_api_key)
-    return {"status": "ok", "model_loaded": _model is not None, "auth": bool(API_KEY)}
+    return {"status": "ok", "model_loaded": _model is not None, "auth": bool(API_KEY),
+            "classifier_loaded": _clf is not None, "heatmap": bool(_clf is not None and _clf.has_cam)}
 
 
 @app.post("/predict")
 def predict(
     image: UploadFile = File(...),
     conf: float = Form(DEFAULT_CONF),
-    tta: bool = Form(False),
+    tiles: bool = Form(False),
+    clf: bool = Form(True),
     x_api_key: str | None = Header(default=None),
 ):
     check_key(x_api_key)
@@ -215,4 +222,4 @@ def predict(
     if min(img.size) < 32:
         raise HTTPException(status_code=422, detail="Seçilen alan çok küçük")
 
-    return analyze(np.array(img), conf, tta)
+    return analyze(np.array(img), conf, tiles=tiles, clf=clf)
