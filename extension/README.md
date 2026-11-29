@@ -1,8 +1,23 @@
 # BoneScan Chrome eklentisi
 
-PACS ekranındayken eklenti ikonuna ya da **Alt+Shift+B**'ye basın. Ekran dondurulur,
-röntgen alanını fareyle seçersiniz (Enter: tüm ekran, Esc: iptal). Seçilen alan
-BoneScan API'sine gönderilir ve sonuç sağdaki panelde gösterilir.
+PACS ekranındayken eklenti ikonuna ya da **Alt+Shift+B**'ye basın. Ekran dondurulur ve
+röntgen alanı otomatik bulunup seçili gösterilir. Doğruysa **Enter**'a basın; yanlışsa
+fareyle yeniden çizin (**Esc**: iptal). Otomatik seçim bulamazsa alanı fareyle seçersiniz
+(Enter: tüm ekran). Seçilen alan BoneScan API'sine gönderilir ve sonuç sağdaki panelde gösterilir.
+
+### Otomatik seçim nasıl çalışır
+
+Model kullanılmaz; `autodetect.js` ekran görüntüsünde şu düzeni arar: solda küçük resim
+paneli, üstte araç çubuğu, kalan alanda siyah zemin üzerinde gri röntgen. Panelin ve
+araç çubuğunun uzun düz kenarlarını bulur, kalan alandaki gri görüntünün sınırlarını seçer.
+Tarayıcıda 50 ms'den kısa sürer. Ayarlardan kapatılabilir.
+
+### Köşe yazılarının karartılması
+
+Gönderilmeden önce seçilen alandaki renkli işaretler (sarı/yeşil yazılar, ölçüm çizgileri)
+ve koyu zemin üzerindeki beyaz yazılar (hasta adı, TC, tarih) siyaha boyanır. Sonuç
+panelindeki görüntü, sunucuya giden karartılmış görüntüdür; kontrol edebilirsiniz.
+Açık gri röntgenin üstüne yazılmış yazıları her zaman yakalayamaz.
 
 ## Kurulum (test için)
 
@@ -24,7 +39,8 @@ Hastane Chrome'unda geliştirici modu genelde kapalıdır. İki seçenek:
 
 ## Gizlilik notları
 
-- Yalnızca seçtiğiniz alan gönderilir. Hasta adı / TC görünen bölgeleri seçime dahil etmeyin.
+- Yalnızca seçtiğiniz alan gönderilir. Köşe yazıları karartılır, ama hasta adı / TC görünen
+  bölgeleri yine de seçime dahil etmemeye çalışın.
 - API görüntüleri diske yazmaz ve loglamaz; bağlantı HTTPS'tir.
 - Cloud Run sunucusu varsayılan olarak Belçika'dadır (europe-west1), yani yurt dışıdır.
   KVKK açısından kurum onayı alınması önerilir; aynı Docker imajı hastane içi bir sunucuda da çalışır.

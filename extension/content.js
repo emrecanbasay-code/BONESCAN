@@ -7,16 +7,37 @@
   const MIN_SELECTION = 24; // CSS piksel
   let host = null;
   let shot = null; // ImageBitmap (tam ekran görüntüsü)
+  let opts = { autoSelect: true, maskText: true };
+  let suggested = null; // otomatik bulunan alan (CSS piksel)
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg?.type === "bonescan:start") start(msg.dataUrl);
+    if (msg?.type === "bonescan:start")
+      start(msg.dataUrl, { autoSelect: msg.autoSelect !== false, maskText: msg.maskText !== false });
   });
 
-  async function start(dataUrl) {
+  async function start(dataUrl, options) {
     close();
+    opts = options;
     shot = await createImageBitmap(dataUrlToBlob(dataUrl));
+    suggested = opts.autoSelect ? findXray() : null;
     buildUi();
     showSelector();
+  }
+
+  // Ekran görüntüsünde röntgen alanını bulur (autodetect.js); bulamazsa null.
+  function findXray() {
+    try {
+      const c = new OffscreenCanvas(shot.width, shot.height);
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(shot, 0, 0);
+      const r = globalThis.BoneScanDetect.suggestRect(ctx.getImageData(0, 0, shot.width, shot.height));
+      if (!r) return null;
+      const sx = shot.width / window.innerWidth, sy = shot.height / window.innerHeight;
+      return { x: r.x / sx, y: r.y / sy, w: r.w / sx, h: r.h / sy };
+    } catch (err) {
+      console.warn("BoneScan otomatik seçim yapılamadı", err);
+      return null;
+    }
   }
 
   // ---------- UI iskeleti ----------
@@ -65,7 +86,7 @@
         <canvas class="bg"></canvas>
         <div class="dim"></div>
         <div class="sel"></div>
-        <div class="hint"><b>Röntgen alanını</b> fareyle seçin · <b>Enter</b>: tüm ekran · <b>Esc</b>: iptal</div>
+        <div class="hint"></div>
       </div>`;
     host.__root = root;
     (document.body || document.documentElement).appendChild(host);
@@ -85,19 +106,33 @@
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
     if (e.key === "Enter" && selecting) {
       e.preventDefault(); e.stopPropagation();
-      finishSelection({ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight });
+      finishSelection(suggested || { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight });
     }
   }
 
   // ---------- Alan seçimi ----------
   let selecting = false;
 
+  function showSuggestion() {
+    const sel = $(".sel"), dim = $(".dim"), hint = $(".hint");
+    if (suggested) {
+      place(sel, suggested);
+      sel.style.display = "block";
+      dim.style.display = "none";
+      hint.innerHTML = "<b>Röntgen otomatik seçildi</b> · <b>Enter</b>: onayla · farklıysa fareyle yeniden çizin · <b>Esc</b>: iptal";
+    } else {
+      sel.style.display = "none";
+      dim.style.display = "block";
+      hint.innerHTML = "<b>Röntgen alanını</b> fareyle seçin · <b>Enter</b>: tüm ekran · <b>Esc</b>: iptal";
+    }
+  }
+
   function showSelector() {
     selecting = true;
     const stage = $(".stage");
     const sel = $(".sel");
-    const dim = $(".dim");
     let startPt = null;
+    showSuggestion();
 
     const rectFrom = (a, b) => ({
       x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
@@ -108,8 +143,9 @@
       if (!selecting || e.button !== 0) return;
       e.preventDefault();
       startPt = { x: e.clientX, y: e.clientY };
+      suggested = null; // kullanıcı kendi alanını çiziyor
       sel.style.display = "block";
-      dim.style.display = "none";
+      $(".dim").style.display = "none";
       place(sel, { x: startPt.x, y: startPt.y, w: 0, h: 0 });
     };
     stage.onmousemove = (e) => {
@@ -122,7 +158,8 @@
       startPt = null;
       if (r.w < MIN_SELECTION || r.h < MIN_SELECTION) {
         sel.style.display = "none";
-        dim.style.display = "block";
+        $(".dim").style.display = "block";
+        $(".hint").innerHTML = "<b>Röntgen alanını</b> fareyle seçin · <b>Enter</b>: tüm ekran · <b>Esc</b>: iptal";
         return;
       }
       finishSelection(r);
@@ -161,7 +198,18 @@
     const w = Math.min(shot.width - x, Math.round(r.w * sx));
     const h = Math.min(shot.height - y, Math.round(r.h * sy));
     const c = new OffscreenCanvas(w, h);
-    c.getContext("2d").drawImage(shot, x, y, w, h, 0, 0, w, h);
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(shot, x, y, w, h, 0, 0, w, h);
+    if (opts.maskText) {
+      // Hasta adı, tarih gibi köşe yazılarını ve renkli işaretleri gönderilmeden önce karart
+      try {
+        const id = ctx.getImageData(0, 0, w, h);
+        globalThis.BoneScanDetect.maskOverlays(id);
+        ctx.putImageData(id, 0, 0);
+      } catch (err) {
+        console.warn("BoneScan yazı karartma yapılamadı", err);
+      }
+    }
     const blob = await c.convertToBlob({ type: "image/png" });
     return await blobToDataUrl(blob);
   }
@@ -217,10 +265,9 @@
     const panel = $(".panel");
     if (panel) panel.remove();
     $(".hint").style.display = "";
-    $(".sel").style.display = "none";
-    $(".dim").style.display = "block";
     $(".stage").style.cursor = "crosshair";
     selecting = true;
+    showSuggestion();
   }
 
   function close() {

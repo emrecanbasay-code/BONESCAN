@@ -1,5 +1,5 @@
 // Ortak ayarlar (background ve options sayfası kullanır)
-export const DEFAULTS = { apiUrl: "", apiKey: "", conf: 0.05, tta: true };
+export const DEFAULTS = { apiUrl: "", apiKey: "", conf: 0.05, tta: true, autoSelect: true, maskText: true };
 
 export async function getSettings() {
   const s = await chrome.storage.sync.get(DEFAULTS);
