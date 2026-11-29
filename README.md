@@ -34,6 +34,17 @@ python tools/benchmark_models.py --fracatlas ~/FracAtlas \
     --limit 400
 ```
 
+**YOLO11s (FracAtlas) ile karşılaştırma.** Bu model FracAtlas'la eğitildi; adil
+olması için yalnızca yazarın sabit bölmesindeki 614 test grafisi kullanılır
+(`--split test`, varsayılan). ONNX dosyasını Hugging Face'ten indirin:
+https://huggingface.co/MHkhan50/fracatlas-convnext-tiny/blob/main/yolo11s_fracatlas.onnx
+
+```bash
+python tools/benchmark_models.py --fracatlas ~/FracAtlas \
+    --model yolov7=weights/best.pt \
+    --model yolo11s=ultralytics:yolo11s_fracatlas.onnx
+```
+
 RuiyangJu YOLOv8 ağırlığı:
 https://github.com/RuiyangJu/Bone_Fracture_Detection_YOLOv8/releases/download/Trained_model/best.pt
 Sonuçlar `benchmark_out/rapor.md` dosyasına yazılır.
