@@ -39,7 +39,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 async function analyze(imageDataUrl) {
-  const { apiUrl, apiKey, conf, tta } = await getSettings();
+  const { apiUrl, apiKey, conf, tiles, clf } = await getSettings();
   if (!apiUrl) throw new Error("API adresi ayarlanmamış. Eklenti ayarlarından girin.");
 
   const granted = await chrome.permissions.contains({ origins: [originPattern(apiUrl)] });
@@ -48,7 +48,8 @@ async function analyze(imageDataUrl) {
   const form = new FormData();
   form.append("image", dataUrlToBlob(imageDataUrl), "capture.png");
   form.append("conf", String(conf));
-  form.append("tta", tta ? "true" : "false");
+  form.append("tiles", tiles ? "true" : "false");
+  form.append("clf", clf ? "true" : "false");
 
   const headers = {};
   if (apiKey) headers["X-API-Key"] = apiKey;

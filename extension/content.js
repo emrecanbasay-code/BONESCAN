@@ -64,7 +64,19 @@
         .x { background: transparent; border: 0; color: #fff; font-size: 22px; cursor: pointer; line-height: 1; }
         .body { padding: 14px 16px; overflow: auto; flex: 1; }
         .status { font-size: 18px; font-weight: 700; margin: 0 0 8px; }
-        .pos { color: #c62828; } .neg { color: #2e7d32; }
+        .pos { color: #c62828; } .neg { color: #2e7d32; } .unsure { color: #b26a00; }
+        .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 10px; }
+        .metrics div { background: #f1f3f5; border-radius: 8px; padding: 6px 8px; }
+        .metrics span { display: block; color: #6c757d; font-size: 11px; }
+        .metrics b { font-size: 16px; }
+        .info { background: #e7f1ff; border: 1px solid #b6d4fe; color: #084298; border-radius: 8px; padding: 8px 10px;
+                font-size: 13px; margin-bottom: 10px; line-height: 1.4; }
+        .note { color: #495057; font-size: 12px; margin-bottom: 10px; line-height: 1.4; }
+        .toggle { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 600; margin: 0 0 8px; cursor: pointer; }
+        .caption { color: #6c757d; font-size: 11px; margin-top: 6px; }
+        details { margin-top: 10px; font-size: 13px; }
+        summary { cursor: pointer; font-weight: 600; }
+        td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 11px; white-space: nowrap; }
         .meta { color: #6c757d; font-size: 13px; margin-bottom: 10px; }
         .result { width: 100%; border-radius: 8px; background: #111; display: block; }
         table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
@@ -239,26 +251,78 @@
     if (opts) opts.onclick = () => chrome.runtime.sendMessage({ type: "bonescan:openOptions" });
   }
 
+  // API'deki durum kodlarının Türkçe karşılıkları (fracture_classifier.combine ile aynı)
+  const STATUS_TR = {
+    agree_fracture: ["Kırık saptandı", "İki model de aynı fikirde: YOLO yeri işaretledi, sınıflandırıcı da kırık diyor."],
+    yolo_fracture: ["Kırık saptandı", "YOLO olası bir kırık işaretledi; sınıflandırıcı doğrulamıyor. İşaretli alanı inceleyin."],
+    yolo_fracture_unsure: ["Kırık saptandı", "YOLO olası bir kırık işaretledi; sınıflandırıcı kararsız. İşaretli alanı inceleyin."],
+    clf_fracture: ["Olası kırık", "Sınıflandırıcı kırık diyor ama YOLO yerini bulamadı. Görüntünün tamamını dikkatle inceleyin."],
+    unsure: ["Belirsiz", "YOLO kutu bulmadı ve sınıflandırıcı emin değil. Görüntüyü dikkatle inceleyin."],
+    agree_clear: ["Kırık saptanmadı", "İki model de kırık bulmadı."],
+  };
+
   function renderResult(res) {
-    const found = res.count > 0;
     const pct = (v) => (v * 100).toFixed(1) + "%";
+    const clf = res.classifier || null;
+    let code = res.status?.code || "yolo_only";
+    if (code === "yolo_fracture" && clf?.verdict === "unsure") code = "yolo_fracture_unsure";
+    const flagged = ["agree_fracture", "yolo_fracture", "yolo_fracture_unsure", "clf_fracture"].includes(code)
+      || (code === "yolo_only" && res.count > 0);
+    const [title, explanation] = STATUS_TR[code]
+      || (res.count > 0 ? ["Kırık saptandı", ""] : ["Kırık saptanmadı", ""]);
+    const icon = flagged ? "🔴" : code === "unsure" ? "🟡" : "🟢";
+    const cls = flagged ? "pos" : code === "unsure" ? "unsure" : "neg";
+
+    let second = "";
+    if (clf) {
+      const text = `<b>İkinci görüş (ConvNeXt):</b> kırık olasılığı <b>%${Math.round(clf.probability * 100)}</b>. ${explanation}`;
+      const box = code === "clf_fracture" ? "warn" : ["yolo_fracture", "yolo_fracture_unsure", "unsure"].includes(code) ? "info" : "note";
+      second = `<div class="${box}">${code === "clf_fracture" ? "⚠️ " : ""}${text}</div>`;
+    } else if (res.classifier_error) {
+      second = `<div class="note">İkinci görüş kullanılamadı: ${escapeHtml(res.classifier_error)}</div>`;
+    }
+
+    const anyTile = res.detections.some((d) => d.source && d.source !== "full");
+    const where = (s) => (!s || s === "full" ? "tüm görüntü" : `yakın plan ${escapeHtml(s.slice(4))}`);
     const rows = res.detections.map((d, i) =>
-      `<tr><td>${i + 1}</td><td>${escapeHtml(d.label)}</td><td>${pct(d.confidence)}</td></tr>`).join("");
+      `<tr><td>${i + 1}</td><td>${escapeHtml(d.label)}</td><td>${pct(d.confidence)}</td><td>${where(d.source)}</td>
+        <td class="mono">(${d.box[0]}, ${d.box[1]}) → (${d.box[2]}, ${d.box[3]})</td></tr>`).join("");
+
     showPanel(`
-      <p class="status ${found ? "pos" : "neg"}">${found ? `🔴 ${res.count} olası kırık bulundu` : "🟢 Kırık saptanmadı"}</p>
-      <div class="meta">${found ? `En yüksek güven: ${pct(res.max_confidence)} · ` : ""}Eşik: ${res.conf_threshold}
-        · ${(res.inference_ms / 1000).toFixed(1)} sn · ${res.width}×${res.height}px${res.tta ? " · çift tarama" : ""}</div>
+      <p class="status ${cls}">${icon} ${title}</p>
+      <div class="metrics">
+        <div><span>Kırık sayısı</span><b>${res.count}</b></div>
+        <div><span>Ort. güven</span><b>${res.count ? pct(res.avg_confidence ?? res.max_confidence) : "–"}</b></div>
+        <div><span>En yüksek güven</span><b>${res.count ? pct(res.max_confidence) : "–"}</b></div>
+      </div>
+      ${second}
+      <div class="meta">Eşik: ${res.conf_threshold} · ${(res.inference_ms / 1000).toFixed(1)} sn · ${res.width}×${res.height}px${res.tiles ? " · parçalı tarama" : ""}</div>
       ${res.low_resolution ? `<div class="warn">⚠️ Görüntü ekranda küçük olduğu için düşük çözünürlükte yakalandı (${res.width}×${res.height}px).
         Sonuç güvenilir olmayabilir. PACS'ta görüntüyü büyütüp (tam ekran veya yakınlaştırma) tekrar deneyin.</div>` : ""}
+      ${res.heatmap_image ? `<label class="toggle"><input type="checkbox" data-a="heat"> Isı haritasını göster (Grad-CAM)</label>` : ""}
       <canvas class="result"></canvas>
-      ${found ? `<table><thead><tr><th>#</th><th>Sınıf</th><th>Güven</th></tr></thead><tbody>${rows}</tbody></table>` : ""}`);
+      <div class="caption" data-a="heatcap" style="display:none">Isı haritası sınıflandırıcının nereye baktığını gösterir, kırığın yerini değil.</div>
+      ${anyTile ? `<div class="caption">Turuncu kutular tüm görüntü taramasından, mavi kutular yalnız yakın plan (parça) taramasından.</div>` : ""}
+      ${res.count ? `<details><summary>Ayrıntılı sonuçlar</summary><table><thead><tr><th>#</th><th>Sınıf</th><th>Güven</th><th>Bulunduğu yer</th><th>Kutu</th></tr></thead>
+        <tbody>${rows}</tbody></table></details>` : ""}`);
+
+    const images = { plain: res.annotated_image, heat: res.heatmap_image };
+    const cache = {};
     // Sonuç görüntüsünü sayfanın CSP'sinden etkilenmeden canvas'a çiz
-    createImageBitmap(dataUrlToBlob(res.annotated_image)).then((bmp) => {
+    const draw = async (key) => {
+      if (!images[key]) return;
+      cache[key] = cache[key] || (await createImageBitmap(dataUrlToBlob(images[key])));
       const c = $("canvas.result");
       if (!c) return;
-      c.width = bmp.width; c.height = bmp.height;
-      c.getContext("2d").drawImage(bmp, 0, 0);
-    });
+      c.width = cache[key].width; c.height = cache[key].height;
+      c.getContext("2d").drawImage(cache[key], 0, 0);
+    };
+    draw("plain");
+    const heat = $('[data-a="heat"]');
+    if (heat) heat.onchange = () => {
+      draw(heat.checked ? "heat" : "plain");
+      $('[data-a="heatcap"]').style.display = heat.checked ? "block" : "none";
+    };
   }
 
   function reselect() {

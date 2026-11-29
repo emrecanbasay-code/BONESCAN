@@ -13,7 +13,8 @@ function readForm() {
     apiUrl: $("apiUrl").value.trim().replace(/\/+$/, ""),
     apiKey: $("apiKey").value.trim(),
     conf: parseFloat($("conf").value),
-    tta: $("tta").checked,
+    tiles: $("tiles").checked,
+    clf: $("clf").checked,
     autoSelect: $("autoSelect").checked,
     maskText: $("maskText").checked,
   };
@@ -36,7 +37,8 @@ async function init() {
   $("apiUrl").value = s.apiUrl;
   $("apiKey").value = s.apiKey;
   $("conf").value = String(s.conf ?? DEFAULTS.conf);
-  $("tta").checked = s.tta ?? DEFAULTS.tta;
+  $("tiles").checked = s.tiles ?? DEFAULTS.tiles;
+  $("clf").checked = s.clf ?? DEFAULTS.clf;
   $("autoSelect").checked = s.autoSelect ?? DEFAULTS.autoSelect;
   $("maskText").checked = s.maskText ?? DEFAULTS.maskText;
 }
@@ -59,7 +61,10 @@ $("test").addEventListener("click", async () => {
     if (res.status === 401) return say("Sunucuya ulaşıldı ama API anahtarı hatalı.", false);
     if (!res.ok) return say(`Sunucu yanıtı: ${res.status}. Sunucu uyanıyor olabilir, biraz sonra tekrar deneyin.`, false);
     const j = await res.json();
-    say(j.model_loaded ? "Bağlantı başarılı, model hazır." : "Bağlantı başarılı, model yükleniyor.", true);
+    let text = j.model_loaded ? "Bağlantı başarılı, model hazır." : "Bağlantı başarılı, model yükleniyor.";
+    if (j.classifier_loaded === false) text += " İkinci görüş bu sunucuda kapalı.";
+    else if (j.classifier_loaded && !j.heatmap) text += " İkinci görüş hazır, ısı haritası kapalı.";
+    say(text, true);
   } catch (_) {
     say("Sunucuya ulaşılamadı. Adresi ve ağ erişimini kontrol edin.", false);
   }

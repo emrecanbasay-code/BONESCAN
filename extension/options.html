@@ -35,8 +35,11 @@
   <select id="conf"></select>
   <div class="hint">Düşük eşik daha hassas, ama daha fazla yanlış pozitif verir. Streamlit uygulamasının varsayılanı 0.05.</div>
 
-  <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="tta" type="checkbox" style="width:auto"> Çevrilmiş görüntüyle ikinci tarama (önerilir)</label>
-  <div class="hint">Görüntü yatay çevrilip bir kez daha taranır ve sonuçlar birleştirilir. Ekran yakalamalarında hassasiyeti artırır, süre yaklaşık iki katına çıkar.</div>
+  <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="tiles" type="checkbox" style="width:auto"> Yüksek hassasiyetli tarama (parçalı)</label>
+  <div class="hint">Görüntü örtüşen parçalara bölünüp her parça yakından da taranır ve sonuçlar tam görüntü taramasıyla birleştirilir. Küçük kırıkları daha çok yakalar ama yanlış alarm da artar ve analiz 4-6 kat uzar. Yalnız parçalarda bulunan kutular mavi çizilir.</div>
+
+  <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="clf" type="checkbox" style="width:auto"> İkinci görüş (ConvNeXt) ve ısı haritası</label>
+  <div class="hint">Grafinin genelinde kırık olasılığını veren ikinci bir model. YOLO kutularını silmez; iki model çeliştiğinde uyarı ekler. Isı haritası (Grad-CAM) modelin nereye baktığını gösterir.</div>
 
   <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="autoSelect" type="checkbox" style="width:auto"> Röntgen alanını otomatik seç</label>
   <div class="hint">Kısayola basınca röntgen bulunur ve seçili gösterilir. Enter ile onaylarsınız, yanlışsa fareyle yeniden çizersiniz.</div>
