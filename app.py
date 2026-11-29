@@ -12,7 +12,7 @@ import cv2
 import hashlib
 import torch
 from streamlit_paste_button import paste_image_button as pbutton
-from fracture_classifier import FractureClassifier, combine
+from fracture_classifier import FractureClassifier, combine, heatmap_overlay
 import tiled_inference
 
 
@@ -553,6 +553,24 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
 
         # Side-by-side images
         st.markdown("### 🔍 Comparison View")
+        cam = clf.get("cam") if clf is not None else None
+        show_heat = False
+        if cam is not None:
+            show_heat = st.toggle(
+                "Show heatmap (Grad-CAM)",
+                value=False,
+                key="show_heatmap",
+                help="Colours the areas the ConvNeXt classifier relied on for its fracture "
+                     "probability (red = most). It is coarse (12x12) and is not a fracture "
+                     "location; YOLO boxes stay on top. Switching it does not re-run the analysis."
+            )
+        result_view = st.session_state.result_image
+        if show_heat:
+            # Harita önce grafiye, kutular sonra üstüne: kutular renk almaz.
+            sources = st.session_state.get("pred_sources") or ["full"] * len(predictions)
+            dets = [{"label": p[0], "box": p[1:5], "confidence": p[-1], "source": s}
+                    for p, s in zip(predictions, sources)]
+            result_view = tiled_inference.draw(heatmap_overlay(st.session_state.current_image, cam), dets)
         col1, col2 = st.columns(2)
 
         with col1:
@@ -564,12 +582,14 @@ class Streamlit_YOLOV7(SingleInference_YOLOV7):
             )
 
         with col2:
-            st.markdown("#### AI Detection")
+            st.markdown("#### AI Detection" + (" + Heatmap" if show_heat else ""))
             st.image(
-                st.session_state.result_image,
+                result_view,
                 use_container_width=True,
                 output_format="auto"
             )
+            if show_heat:
+                st.caption("Heatmap: where the classifier looked, not where the fracture is.")
 
         # Detailed results expander
         if predictions:

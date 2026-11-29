@@ -13,3 +13,5 @@ scipy
 tqdm
 streamlit-paste-button
 onnxruntime>=1.16
+# Grad-CAM için ONNX grafiğine ara çıktı eklemek (fracture_classifier.py)
+onnx>=1.15
