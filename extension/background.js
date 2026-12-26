@@ -1,4 +1,4 @@
-import { getSettings, originPattern } from "./settings.js";
+import { apiHeaders, getSettings, originPattern, tunnelError } from "./settings.js";
 
 const REQUEST_TIMEOUT_MS = 120000;
 
@@ -51,9 +51,7 @@ async function analyze(imageDataUrl) {
   form.append("tiles", tiles ? "true" : "false");
   form.append("clf", clf ? "true" : "false");
 
-  const headers = {};
-  if (apiKey) headers["X-API-Key"] = apiKey;
-
+  const headers = apiHeaders(apiUrl, apiKey);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let res;
@@ -68,6 +66,7 @@ async function analyze(imageDataUrl) {
     clearTimeout(timer);
   }
 
+  if (tunnelError(res)) throw new Error(tunnelError(res));
   if (!res.ok) {
     let detail = "";
     try { detail = (await res.json()).detail || ""; } catch (_) { /* yoksay */ }

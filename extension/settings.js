@@ -9,6 +9,21 @@ export async function getSettings() {
   return s;
 }
 
+// İstek başlıkları. ngrok, tarayıcı isteklerine bu başlık yoksa uyarı sayfası döndürür.
+export function apiHeaders(apiUrl, apiKey) {
+  const headers = {};
+  if (apiKey) headers["X-API-Key"] = apiKey;
+  if (/\.ngrok[\w-]*\.\w+$/.test(new URL(apiUrl).hostname)) headers["ngrok-skip-browser-warning"] = "1";
+  return headers;
+}
+
+// Tünel kapalıysa yanıtı BoneScan değil ngrok verir.
+export function tunnelError(res) {
+  return res.headers.get("ngrok-error-code")
+    ? "Evdeki BoneScan'e ulaşılamadı. Bilgisayar ve BoneScan penceresi açık mı? (" + res.headers.get("ngrok-error-code") + ")"
+    : "";
+}
+
 export function originPattern(apiUrl) {
   const u = new URL(apiUrl);
   return `${u.protocol}//${u.hostname}/*`;
