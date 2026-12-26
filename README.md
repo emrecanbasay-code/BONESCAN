@@ -88,6 +88,17 @@ YOLOv7'nin eğitim verisi bilinmiyor ve FracAtlas etiketlerinde hatalar var (ör
 Araştırma amaçlıdır; tanı için kullanılmaz.
 
 
+## Bağımsız ölçüm (MURA)
+
+ConvNeXt FracAtlas ile eğitildiği için oradaki sonucu iyimser olabilir. `tools/olc_mura.py`, YOLOv7 ve
+ConvNeXt'i MURA doğrulama setinde ölçer. Yalnız yerel modeller çalışır, film bilgisayardan çıkmaz:
+
+```bash
+python tools/olc_mura.py --mura MURA_valid.zip --limit 100
+```
+
+MURA etiketi "kırık" değil "anormal"dir; implant ve artrit de anormal sayılır.
+
 ## Model karşılaştırması (FracAtlas)
 
 `tools/benchmark_models.py`, mevcut YOLOv7'yi ultralytics tabanlı aday modellerle
