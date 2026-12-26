@@ -1,8 +1,7 @@
 """BoneScan API'sini bu bilgisayarda çalıştırır (Google Cloud gerekmez).
 
 Windows'ta yerel_baslat.bat bunu çağırır. Yalnızca 127.0.0.1'i dinler: ağdaki başka
-bilgisayarlar erişemez. Görüntüler, eklentide "Claude, GPT ve Gemini'ye de sor" açılmadıkça
-bilgisayardan çıkmaz.
+bilgisayarlar erişemez. Görüntüler bilgisayardan çıkmaz.
 
     python tools/yerel_sunucu.py
 """
@@ -39,30 +38,14 @@ def ensure_weights(path: Path = WEIGHTS) -> None:
     tmp.replace(path)
 
 
-def load_keys(path: Path = ROOT / "anahtarlar.env") -> None:
-    """anahtarlar.env içindeki AD=değer satırlarını ortama ekler; var olanı değiştirmez."""
-    if not path.exists():
-        return
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        name, sep, value = line.strip().partition("=")
-        value = value.strip().strip("\"'")
-        if sep and value and not name.startswith("#"):
-            os.environ.setdefault(name.strip(), value)
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=7860)
     args = ap.parse_args()
 
     ensure_weights()
-    load_keys()
-    os.environ["BONESCAN_LOCAL"] = "1"  # yalnız 127.0.0.1 dinlenir
     os.chdir(ROOT)
     sys.path.insert(0, str(ROOT))
-    import cloud_readers
-    names = cloud_readers.available()
-    print("Dış okuyucular: " + (", ".join(names) + " hazır" if names else "kapalı (anahtarlar.env yok ya da boş)"), flush=True)
     print(f"Hazır olunca eklentideki API adresi: http://127.0.0.1:{args.port}", flush=True)
     import uvicorn
     uvicorn.run("api.main:app", host="127.0.0.1", port=args.port)

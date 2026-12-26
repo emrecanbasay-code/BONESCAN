@@ -1,8 +1,8 @@
 """İkinci yer gösterici: Faster R-CNN v2 (ResNet-50 + FPN).
 
 Model: akinchanJain7/fracture-detection-model, "Fracture Check" projesinin dedektörü
-(MIT lisansı, FracAtlas ile eğitilmiş). YOLOv7'nin kutularını silmez ve oylamaya
-katılmaz; yalnızca "nerede" sorusuna ikinci bir yanıt verir.
+(MIT lisansı, FracAtlas ile eğitilmiş). YOLOv7'nin kutularını silmez ve sonucu
+değiştirmez; yalnızca "nerede" sorusuna ikinci bir yanıt verir.
 
 Tek başına normal filmlerin bir kısmına da güvenli görünen kutular koyduğu için
 kutuları yalnızca ConvNeXt "kırık var" dediğinde gösterilir (yazarın kullandığı düzen).

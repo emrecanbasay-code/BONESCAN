@@ -1,8 +1,6 @@
 """YOLOv7 ve ConvNeXt'i MURA doğrulama setinde ölçer: FracAtlas'tan bağımsız sınama.
 
-Yalnız yerel modeller çalışır; ücretsizdir, film bilgisayardan çıkmaz. Claude, GPT ve Gemini
-burada bilerek yok: Stanford'un veri seti sözleşmeleri görüntüleri başkasına vermeyi
-yasaklıyor (MRNet, LERA). MURA'nınki aksini açıkça söylemedikçe dış API'ye göndermeyin.
+Yalnız yerel modeller çalışır; ücretsizdir, film bilgisayardan çıkmaz.
 
 Etiket "kırık" değil "anormal"dir (implant ve artrit de anormal sayılır), bu yüzden düşük
 duyarlılık tek başına kaçırılan kırık demek değildir. Etiket filme değil çalışmaya aittir.
@@ -124,7 +122,7 @@ def main() -> None:
     OUT.parent.mkdir(exist_ok=True)
     print(f"{len(ids)} film, {len(todo)} tanesi okunacak. Durdurup sonra devam edebilirsiniz.", flush=True)
     if todo:
-        # Yer gösterici oylamaya girmez; kapatmak süreyi kısaltır.
+        # Yer gösterici sonucu değiştirmez; kapatmak süreyi kısaltır.
         api.get_locator = lambda: None
         t0 = time.perf_counter()
         with open(OUT, "w", newline="", encoding="utf-8") as f:
@@ -133,7 +131,7 @@ def main() -> None:
             w.writerows(done.values())
             for k, i in enumerate(todo, 1):
                 with open_film(i) as fh, Image.open(fh) as im:
-                    res = api.analyze(np.array(im.convert("RGB")), LOW_CONF, llm=False)
+                    res = api.analyze(np.array(im.convert("RGB")), LOW_CONF)
                 if res["classifier"] is None:
                     sys.exit(f"ConvNeXt çalışmadı: {res['classifier_error']}")
                 done[i] = dict(zip(FIELDS, (i, *films[i], f"{res['max_confidence']:.4f}",

@@ -15,7 +15,6 @@ function readForm() {
     conf: parseFloat($("conf").value),
     tiles: $("tiles").checked,
     clf: $("clf").checked,
-    llm: $("llm").checked,
     autoSelect: $("autoSelect").checked,
     maskText: $("maskText").checked,
   };
@@ -40,7 +39,6 @@ async function init() {
   $("conf").value = String(s.conf ?? DEFAULTS.conf);
   $("tiles").checked = s.tiles ?? DEFAULTS.tiles;
   $("clf").checked = s.clf ?? DEFAULTS.clf;
-  $("llm").checked = s.llm ?? DEFAULTS.llm;
   $("autoSelect").checked = s.autoSelect ?? DEFAULTS.autoSelect;
   $("maskText").checked = s.maskText ?? DEFAULTS.maskText;
 }
@@ -73,10 +71,6 @@ $("test").addEventListener("click", async () => {
     if (j.classifier_loaded === false) text += " İkinci görüş bu sunucuda kapalı.";
     else if (j.classifier_loaded && !j.heatmap) text += " İkinci görüş hazır, ısı haritası kapalı.";
     if (j.locator_loaded) text += " İkinci yer gösterici (Faster R-CNN) hazır.";
-    const names = { claude: "Claude", gpt: "GPT", gemini: "Gemini" };
-    if (j.readers?.length) text += ` Dış okuyucular: ${j.readers.map((n) => names[n] || n).join(", ")}.`;
-    else if (s.llm && j.readers_blocked) text += " Dış okuyucular kapalı: sunucuda BONESCAN_API_KEY ayarlanmalı.";
-    else if (s.llm) text += " Dış okuyucular kapalı: sunucuda API anahtarı yok.";
     say(text, true);
   } catch (_) {
     say("Sunucuya ulaşılamadı. Adresi ve ağ erişimini kontrol edin.", false);
