@@ -20,6 +20,8 @@ class TunnelTest(unittest.TestCase):
         real, todo = tunel.subprocess.Popen, list(scripts)
 
         def popen(cmd, **kw):
+            if cmd[0] != "ngrok":  # Windows'ta tunel.stop taskkill çağırır
+                return real(cmd, **kw)
             self.assertIn("--inspect=false", cmd)
             return real([sys.executable, "-c", todo.pop(0) + "\nimport time; time.sleep(30)"], **kw)
 
