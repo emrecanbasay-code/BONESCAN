@@ -28,7 +28,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-OUT = ROOT / "benchmark_out" / "mura.csv"
+OUT = ROOT / "benchmark_out" / "mura_skorlar.csv"
+LOW_CONF = 0.01  # eşik altı skorlar da yazılsın; yoksa sıfır sayılır ve YOLO'nun AUC'si düşük çıkar
 FIELDS = ["path", "abnormal", "region", "yolo", "convnext"]
 FILM = re.compile(r"(valid/XR_([A-Z]+)/patient\d+/study\d+_(positive|negative)/[^/._][^/]*\.png)$")
 
@@ -132,7 +133,7 @@ def main() -> None:
             w.writerows(done.values())
             for k, i in enumerate(todo, 1):
                 with open_film(i) as fh, Image.open(fh) as im:
-                    res = api.analyze(np.array(im.convert("RGB")), api.DEFAULT_CONF, llm=False)
+                    res = api.analyze(np.array(im.convert("RGB")), LOW_CONF, llm=False)
                 if res["classifier"] is None:
                     sys.exit(f"ConvNeXt çalışmadı: {res['classifier_error']}")
                 done[i] = dict(zip(FIELDS, (i, *films[i], f"{res['max_confidence']:.4f}",
