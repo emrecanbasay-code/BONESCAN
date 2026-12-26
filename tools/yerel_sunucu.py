@@ -1,7 +1,7 @@
 """BoneScan API'sini bu bilgisayarda çalıştırır (Google Cloud gerekmez).
 
 Windows'ta yerel_baslat.bat bunu çağırır. Yalnızca 127.0.0.1'i dinler: ağdaki başka
-bilgisayarlar erişemez. Görüntüler, eklentide "Claude ve GPT'ye de sor" açılmadıkça
+bilgisayarlar erişemez. Görüntüler, eklentide "Claude, GPT ve Gemini'ye de sor" açılmadıkça
 bilgisayardan çıkmaz.
 
     python tools/yerel_sunucu.py
@@ -62,7 +62,7 @@ def main() -> None:
     sys.path.insert(0, str(ROOT))
     import cloud_readers
     names = cloud_readers.available()
-    print("Claude/GPT: " + (", ".join(names) + " hazır" if names else "kapalı (anahtarlar.env yok ya da boş)"), flush=True)
+    print("Dış okuyucular: " + (", ".join(names) + " hazır" if names else "kapalı (anahtarlar.env yok ya da boş)"), flush=True)
     print(f"Hazır olunca eklentideki API adresi: http://127.0.0.1:{args.port}", flush=True)
     import uvicorn
     uvicorn.run("api.main:app", host="127.0.0.1", port=args.port)

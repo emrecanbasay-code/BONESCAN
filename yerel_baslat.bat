@@ -1,6 +1,6 @@
 @echo off
 rem BoneScan'i bu bilgisayarda calistirir. Google Cloud gerekmez.
-rem Claude ve GPT icin: anahtarlar.ornek.env dosyasina bakin.
+rem Claude, GPT ve Gemini icin: anahtarlar.ornek.env dosyasina bakin.
 setlocal
 cd /d "%~dp0"
 set PYTHONUTF8=1

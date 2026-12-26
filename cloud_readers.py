@@ -1,16 +1,21 @@
-"""Claude ve GPT okuyucuları (isteğe bağlı, API ile).
+"""Claude, GPT ve Gemini okuyucuları (isteğe bağlı, API ile).
 
-Grafi Anthropic ve OpenAI sunucularına gider, yani yurt dışına çıkar. Bu yüzden:
+Grafi, anahtarı girilen şirketlerin (Anthropic, OpenAI, Google) sunucularına gider, yani yurt dışına çıkar. Bu yüzden:
   * API anahtarı yoksa ve istek açıkça llm=true demiyorsa hiçbir şey gönderilmez.
   * Yalnızca görüntü pikselleri gider; dosya adı ve üst veri gitmez.
   * Sunucu internete açıksa BONESCAN_API_KEY olmadan çalışmaz (adresi bulan herkes
     sizin hesabınızdan harcama yapabilirdi).
 
-İki model birbirinin ve yerel modellerin sonucunu görmez; oylar bağımsızdır.
+Modeller birbirinin ve yerel modellerin sonucunu görmez.
+
+Gemini varsayılan olarak oy vermez: okuması gösterilir, ama "2 ve üstü oy" kuralı dört okuyucuya
+göre kuruldu ve beşinci oy, ölçülmeden, yanlış alarmı artırabilir. tools/olc_oylama.py iki hali de ölçer.
 
 Ortam değişkenleri:
-  ANTHROPIC_API_KEY, OPENAI_API_KEY
-  BONESCAN_CLAUDE_MODEL (claude-opus-5-6), BONESCAN_GPT_MODEL (gpt-6.3-astra)
+  ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY
+  BONESCAN_CLAUDE_MODEL (claude-opus-5-6), BONESCAN_GPT_MODEL (gpt-6.3-astra),
+  BONESCAN_GEMINI_MODEL (gemini-4-carbon)
+  BONESCAN_GEMINI_VOTE  1 ise Gemini de oy verir
   BONESCAN_LLM_EFFORT   low | medium | high (varsayılan medium)
   BONESCAN_LOCAL        1 ise sunucu yalnız bu bilgisayardan erişilir (yerel_sunucu.py ayarlar)
 """
@@ -29,6 +34,7 @@ import numpy as np
 TIMEOUT = (10, 90)  # bağlantı, yanıt (sn)
 MIN_SIDE, MAX_SIDE = 1024, 1536  # gönderilen görüntünün uzun kenarı
 MAX_TOKENS = 6000  # düşünme dahil üst sınır; harcamayı da sınırlar
+GEMINI_MAX_TOKENS = 16000  # Google, düşünme payı yüzünden daha geniş sınır öneriyor
 
 PROMPT = """This is a de-identified plain radiograph, read for a research comparison of fracture detectors. \
 The image is {w}x{h} pixels.
@@ -40,7 +46,7 @@ fractures. A cast or splint alone is not evidence of a fracture.
 
 Report only what you can see. Answer "yes" if you see a fracture, "no" if you do not, and "uncertain" if a finding \
 is suspicious but you would not call it. For "yes" or "uncertain", give the bone and region, and a tight box around \
-the finding in pixels of this image. For "no", leave bone and region empty and set the box to zeros. \
+the finding {box}. For "no", leave bone and region empty and set the box to zeros. \
 Write bone, region and note in Turkish; keep the note to one short sentence."""
 
 _BOX = ("x_min", "y_min", "x_max", "y_max")
@@ -59,13 +65,24 @@ SCHEMA = {
 }
 
 
+PIXEL_BOX = "in pixels of this image"
+# Gemini kutuları piksel yerine bu biçimde öğrenmiş (Google görüntü belgeleri).
+GEMINI_BOX = "as box_2d = [ymin, xmin, ymax, xmax], normalized to 0-1000"
+GEMINI_SCHEMA = {
+    **SCHEMA,
+    "properties": {**{k: v for k, v in SCHEMA["properties"].items() if k != "box"},
+                   "box_2d": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4}},
+    "required": ["fracture", "bone", "region", "box_2d", "note"],
+}
+
+
 class ReaderError(RuntimeError):
     """Kullanıcıya gösterilebilecek kısa hata (anahtar içermez)."""
 
 
 def configured() -> list:
     """Anahtarı olan okuyucular."""
-    keys = (("claude", "ANTHROPIC_API_KEY"), ("gpt", "OPENAI_API_KEY"))
+    keys = (("claude", "ANTHROPIC_API_KEY"), ("gpt", "OPENAI_API_KEY"), ("gemini", "GEMINI_API_KEY"))
     return [name for name, var in keys if os.environ.get(var, "").strip()]
 
 
@@ -76,6 +93,11 @@ def allowed() -> bool:
 
 def available() -> list:
     return configured() if allowed() else []
+
+
+def observers() -> set:
+    """Okuması gösterilen ama oyu sayılmayan okuyucular."""
+    return set() if os.environ.get("BONESCAN_GEMINI_VOTE", "").strip() == "1" else {"gemini"}
 
 
 def _effort() -> str:
@@ -122,6 +144,8 @@ def _post(url: str, headers: dict, body: dict, who: str) -> dict:
         detail = str(r.json()["error"]["message"])[:160]
     except Exception:
         detail = ""
+    if r.status_code == 400 and "api key" in detail.lower():  # Google geçersiz anahtara 400 döner
+        raise ReaderError(f"{who} API anahtarı geçersiz")
     raise ReaderError(f"{who} hatası ({r.status_code}) {detail}".strip())
 
 
@@ -162,6 +186,32 @@ def _ask_gpt(image: str, prompt: str) -> tuple:
     return "".join(c.get("text", "") for c in parts), u.get("input_tokens", 0), u.get("output_tokens", 0)
 
 
+def _ask_gemini(image: str, prompt: str) -> tuple:
+    j = _post(
+        "https://generativelanguage.googleapis.com/v1beta/interactions",
+        {"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()},
+        {"model": os.environ.get("BONESCAN_GEMINI_MODEL", "gemini-4-carbon"), "store": False,
+         "generation_config": {"thinking_level": _effort(), "max_output_tokens": GEMINI_MAX_TOKENS},
+         "response_format": {"type": "text", "mime_type": "application/json", "schema": GEMINI_SCHEMA},
+         "input": [{"type": "image", "data": image, "mime_type": "image/png"},
+                   {"type": "text", "text": prompt}]},
+        "Gemini")
+    if j.get("status") != "completed":
+        raise ReaderError(f"Gemini yanıtı tamamlanmadı ({j.get('status')})")
+    text = "".join(c.get("text", "") for s in j.get("steps", []) if s.get("type") == "model_output"
+                   for c in s.get("content", []) if c.get("type") == "text")
+    try:
+        d = json.loads(text)
+        y0, x0, y1, x1 = d.pop("box_2d")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ReaderError("Yanıt beklenen biçimde değil") from None
+    d["box"] = dict(zip(_BOX, (x0, y0, x1, y1)))
+    u = j.get("usage", {})
+    tin = u.get("total_input_tokens", 0)
+    # Düşünme tokenları da çıkış fiyatından; toplamdan çıkarınca ikisi birlikte kalır.
+    return json.dumps(d), tin, max(u.get("total_tokens", 0) - tin, 0)
+
+
 def parse(text: str, sent: tuple, size: tuple) -> dict:
     """Model yanıtı -> {"fracture", "place", "note", "box"}; kutu özgün pikselde ya da None."""
     try:
@@ -180,14 +230,17 @@ def parse(text: str, sent: tuple, size: tuple) -> dict:
     return {"fracture": answer, "place": place[:120], "note": str(d.get("note", ""))[:300], "box": box}
 
 
-_ASK = {"claude": _ask_claude, "gpt": _ask_gpt}
-_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="llm")
+_ASK = {"claude": _ask_claude, "gpt": _ask_gpt, "gemini": _ask_gemini}
+_pool = ThreadPoolExecutor(max_workers=12, thread_name_prefix="llm")
 
 
 def _read(name: str, image: str, sent: tuple, size: tuple) -> dict:
     t0 = time.perf_counter()
+    box = GEMINI_BOX if name == "gemini" else PIXEL_BOX
     try:
-        text, tin, tout = _ASK[name](image, PROMPT.format(w=sent[0], h=sent[1]))
+        text, tin, tout = _ASK[name](image, PROMPT.format(w=sent[0], h=sent[1], box=box))
+        if name == "gemini":
+            sent = (1000, 1000)
         out = {**parse(text, sent, size), "input_tokens": tin, "output_tokens": tout, "error": None}
     except ReaderError as e:
         out = {"fracture": None, "place": "", "note": "", "box": None, "error": str(e)}
@@ -197,9 +250,10 @@ def _read(name: str, image: str, sent: tuple, size: tuple) -> dict:
     return out
 
 
-def start(rgb: np.ndarray) -> dict:
-    """Okumaları arka planda başlatır; yerel modeller bu sırada çalışır. Döner: {ad: Future}."""
-    names = available()
+def start(rgb: np.ndarray, only: list | None = None) -> dict:
+    """Okumaları arka planda başlatır; yerel modeller bu sırada çalışır. Döner: {ad: Future}.
+    only: yalnız bu okuyucular (ölçümde zaten okunmuş filme yeniden ödememek için)."""
+    names = [n for n in available() if only is None or n in only]
     if not names:
         return {}
     image, sent = encode(rgb)
@@ -209,12 +263,16 @@ def start(rgb: np.ndarray) -> dict:
 
 def vote(yolo: bool, convnext: bool, readers: dict) -> dict | None:
     """2+ oy = kırık şüphesi, 1 = hekim baksın, 0 = bulgu yok. "uncertain" oy sayılmaz ama
-    hiç oy yokken yeşil sonuç da verdirmez. Yanıt veren dış okuyucu yoksa None."""
+    hiç oy yokken yeşil sonuç da verdirmez. Oy vermeyen okuyucunun (observers) "kırık" demesi de
+    oy sayılmaz, yalnızca yeşil sonucu engeller. Yanıt veren dış okuyucu yoksa None."""
     ok = {n: r for n, r in readers.items() if r["fracture"]}
     if not ok:
         return None
-    votes = {"yolo": bool(yolo), "convnext": bool(convnext), **{n: r["fracture"] == "yes" for n, r in ok.items()}}
+    silent = sorted(observers() & ok.keys())
+    votes = {"yolo": bool(yolo), "convnext": bool(convnext),
+             **{n: r["fracture"] == "yes" for n, r in ok.items() if n not in silent}}
     n = sum(votes.values())
-    unsure = any(r["fracture"] == "uncertain" for r in ok.values())
+    unsure = any(r["fracture"] == "uncertain" or (name in silent and r["fracture"] == "yes")
+                 for name, r in ok.items())
     level = "suspect" if n >= 2 else "review" if n == 1 or unsure else "clear"
-    return {"count": n, "total": len(votes), "level": level, "votes": votes}
+    return {"count": n, "total": len(votes), "level": level, "votes": votes, "observers": silent}

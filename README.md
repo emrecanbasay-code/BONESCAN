@@ -42,27 +42,40 @@ deyince yeşil kutu çizer. YOLOv7'nin kutularını silmez, oylamaya katılmaz. 
 yalnızca 15 kırık içerir. İmplantlı filmler hariçtir; dedektör implantı kırık diye kutulayabilir ve
 çocuklarda büyüme plağında yanlış kutu verebilir.
 
-## Claude ve GPT okuyucuları ve oylama
+## Claude, GPT ve Gemini okuyucuları ve oylama
 
-`cloud_readers.py` aynı grafiyi Claude'a ve GPT'ye, yerel modeller çalışırken aynı anda sorar. İkisi
-birbirinin ve yerel modellerin sonucunu görmez. YOLOv7 ve ConvNeXt ile birlikte oy verirler:
+`cloud_readers.py` aynı grafiyi Claude'a, GPT'ye ve Gemini'ye, yerel modeller çalışırken aynı anda sorar.
+Hiçbiri birbirinin ve yerel modellerin sonucunu görmez. Claude ve GPT, YOLOv7 ve ConvNeXt ile birlikte oy verir:
 2 ve üstü oy kırık şüphesi, 1 oy hekim baksın, 0 oy bulgu yok. "Emin değil" oy sayılmaz ama yeşil
 sonucu engeller. Yanıt gelmezse iki yerel modelle devam edilir.
 
-**Açmak için:** `anahtarlar.ornek.env` dosyasını `anahtarlar.env` adıyla kopyalayıp API anahtarlarını
-yazın, sunucuyu yeniden başlatın, eklentide **Claude ve GPT'ye de sor**'u açın. Varsayılan kapalıdır.
+**Gemini varsayılan olarak oy vermez.** Okuması ve kutusu gösterilir; tek başına "kırık" derse yalnızca
+yeşil sonucu "hekim baksın"a çevirir. Nedeni: "2 ve üstü" kuralında oy veren sayısı arttıkça yanlış alarm
+da artar. Örneğin her okuyucu normal filmlerin %10'unda birbirinden bağımsız yanılsa, en az iki yanlış oy
+çıkma olasılığı dört okuyucuda %5, beşte %8 olur. Ölçüm Gemini'nin işe yaradığını gösterirse
+`BONESCAN_GEMINI_VOTE=1` oyunu açar.
 
-- **Gizlilik:** Açıkken görüntü Anthropic ve OpenAI sunucularına, yurt dışına gider. Kurum onayı olmadan
+**Açmak için:** `anahtarlar.ornek.env` dosyasını `anahtarlar.env` adıyla kopyalayıp API anahtarlarını
+yazın, sunucuyu yeniden başlatın, eklentide **Claude, GPT ve Gemini'ye de sor**'u açın. Varsayılan kapalıdır.
+
+- **Gizlilik:** Açıkken görüntü, anahtarı girilen şirketlere (Anthropic, OpenAI, Google), yurt dışına gider. Kurum onayı olmadan
   hasta grafisi göndermeyin.
+- **Gemini koşulları:** Google'ın [ek koşulları](https://ai.google.dev/gemini-api/terms) Gemini API'nin klinik
+  uygulamada ve tıbbi tavsiye için kullanılmasını yasaklar; burada yalnızca araştırma içindir. Ücretsiz katmanda
+  gönderilenler Google'ın ürünlerini geliştirmekte kullanılır ve insanlar okuyabilir. Varsayılan
+  `gemini-4-carbon` yalnız ücretli katmanda çalışır; modeli değiştirirseniz projede faturalandırma açık olsun.
 - **Ücret:** Her analiz API hesabınızdan harcar; Claude ve ChatGPT abonelikleri bunu kapsamaz.
 - **İnternete açık sunucu:** `BONESCAN_API_KEY` ayarlanmadıkça bu okuyucular çalışmaz.
-- **Ayarlar:** `BONESCAN_CLAUDE_MODEL`, `BONESCAN_GPT_MODEL`, `BONESCAN_LLM_EFFORT` (low, medium, high).
+- **Ayarlar:** `BONESCAN_CLAUDE_MODEL`, `BONESCAN_GPT_MODEL`, `BONESCAN_GEMINI_MODEL`, `BONESCAN_LLM_EFFORT` (low, medium, high).
 
 **Bu oylama henüz ölçülmedi.** Kendi anahtarınızla ölçmek için (ücretlidir, önce `--limit 10` deneyin):
 
 ```bash
 python tools/olc_oylama.py --fracatlas ~/FracAtlas --limit 10
 ```
+
+Betik kuralı Gemini'li ve Gemini'siz ayrı ayrı yazar. Gemini anahtarını sonradan eklerseniz daha önce
+okunmuş filmler Claude ve GPT'ye yeniden gönderilmez.
 
 Karşılaştırma için iki yerel modelin aynı 100 filmdeki sonucu (50 kırık, 50 normal, FracAtlas):
 

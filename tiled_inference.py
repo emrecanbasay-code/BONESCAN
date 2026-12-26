@@ -113,11 +113,12 @@ def _dashed(img: np.ndarray, box: list, color: tuple, thick: int) -> None:
             cv2.line(img, (x, y), (x, min(y + dash, y1)), color, thick)
 
 
-READER_COLORS = {"claude": ("Claude", (255, 90, 140)), "gpt": ("GPT", (200, 120, 255))}
+READER_COLORS = {"claude": ("Claude", (255, 90, 140)), "gpt": ("GPT", (200, 120, 255)),
+                 "gemini": ("Gemini", (255, 240, 70))}
 
 
 def draw(rgb: np.ndarray, dets: list, second: list = (), readers: dict | None = None) -> np.ndarray:
-    """dets: YOLO kutuları. second: Faster R-CNN (yeşil). readers: Claude ve GPT (kesikli)."""
+    """dets: YOLO kutuları. second: Faster R-CNN (yeşil). readers: Claude, GPT, Gemini (kesikli)."""
     img = rgb.copy()
     thick = max(2, round(max(img.shape[:2]) / 500))
     font = max(0.5, max(img.shape[:2]) / 1300)
@@ -140,9 +141,10 @@ def draw(rgb: np.ndarray, dets: list, second: list = (), readers: dict | None = 
         if r.get("box"):
             label, color = READER_COLORS[name]
             _dashed(img, [int(round(v)) for v in r["box"]], color, max(1, thick - 1))
-            # Yazılar kutunun sağında: Claude altta, GPT üstte (YOLO ve R-CNN yazılarıyla çakışmasın)
+            # Yazılar kutunun sağında: Claude altta, GPT üstte, Gemini ortada (YOLO ve R-CNN yazılarıyla çakışmasın)
             tx = min(int(r["box"][2]) + 4, img.shape[1] - int(130 * font))
-            ty = int(r["box"][3]) if name == "claude" else int(r["box"][1]) + int(24 * font)
+            top, bottom = int(r["box"][1]) + int(24 * font), int(r["box"][3])
+            ty = {"claude": bottom, "gpt": top}.get(name, (top + bottom) // 2)
             cv2.putText(img, label, (max(0, tx), min(max(14, ty), img.shape[0] - 4)),
                         cv2.FONT_HERSHEY_SIMPLEX, font, color, max(1, thick - 1))
     return img

@@ -265,25 +265,28 @@
     vote_clear: ["Kırık saptanmadı", ""],
   };
 
-  const READERS = { claude: "Claude", gpt: "GPT" };
+  const READERS = { claude: "Claude", gpt: "GPT", gemini: "Gemini" };
 
   // Okuyucuların oyları (API: votes, readers)
   function votesHtml(res, clf) {
     const v = res.votes.votes, readers = res.readers || {};
     const mark = (on) => (on ? `<b class="pos">Kırık</b>` : `<b class="neg">Yok</b>`);
     const unsure = Object.values(readers).some((r) => r.fracture === "uncertain");
+    const silent = res.votes.observers || []; // okuması gösterilir, oyu sayılmaz
+    const silentYes = silent.filter((n) => readers[n]?.fracture === "yes").map((n) => READERS[n] || escapeHtml(n));
     const advice = res.votes.tile_only
       ? "Hiçbir okuyucu kırık demedi, ama parçalı tarama bir alan işaretledi. Mavi kutuyu inceleyin."
       : {
           suspect: "En az iki okuyucu kırık diyor.",
           review: res.votes.count
             ? "Okuyucular anlaşamadı: yalnızca biri kırık diyor. Görüntüyü dikkatle inceleyin."
+            : silentYes.length ? `Oy veren okuyucular kırık görmedi, ama ${silentYes.join(", ")} kırık diyor. Görüntüyü dikkatle inceleyin.`
             : unsure ? "Kırık diyen yok, ama bir okuyucu emin değil. Görüntüyü dikkatle inceleyin." : "",
           clear: "Hiçbir okuyucu kırık görmedi. Bu, kırığı dışlamaz; klinik şüphe varsa görüntüyü yeniden değerlendirin.",
         }[res.votes.level];
     const box = res.votes.tile_only ? "info" : { suspect: "warn", review: "info", clear: "note" }[res.votes.level];
     const llmRows = Object.entries(readers).map(([name, r]) => {
-      const label = READERS[name] || escapeHtml(name);
+      const label = (READERS[name] || escapeHtml(name)) + (silent.includes(name) ? `<div class="caption">oy vermez</div>` : "");
       if (r.error) return `<tr><td>${label}</td><td>${escapeHtml(r.error)}</td></tr>`;
       const answer = r.fracture === "uncertain" ? `<b class="unsure">Emin değil</b>` : mark(r.fracture === "yes");
       const detail = [r.place, r.note].filter(Boolean).map(escapeHtml).join(" · ");
@@ -296,7 +299,7 @@
         <tr><td>ConvNeXt (%${Math.round(clf.probability * 100)})</td><td>${mark(v.convnext)}</td></tr>
         ${llmRows}
       </tbody></table>
-      <div class="caption" style="margin-bottom:10px">Kesikli kutular Claude (pembe) ve GPT'nin (mor) gösterdiği yaklaşık yerdir.</div>`;
+      <div class="caption" style="margin-bottom:10px">Kesikli kutular Claude (pembe), GPT (mor) ve Gemini'nin (sarı) gösterdiği yaklaşık yerdir.</div>`;
   }
 
   // Hiçbir dış okuyucu yanıt vermediyse nedenini göster

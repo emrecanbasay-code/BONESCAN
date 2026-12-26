@@ -1,6 +1,6 @@
 import { getSettings, originPattern } from "./settings.js";
 
-const REQUEST_TIMEOUT_MS = 210000; // Claude ve GPT en çok ~190 sn bekletebilir
+const REQUEST_TIMEOUT_MS = 210000; // Claude, GPT ve Gemini aynı anda okur, en çok ~190 sn bekletebilir
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === "install") {

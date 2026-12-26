@@ -13,8 +13,8 @@ Ortam değişkenleri:
   BONESCAN_IMG_SIZE  Model giriş boyutu (varsayılan: 2560, Streamlit uygulamasıyla aynı)
   BONESCAN_CLF_PATH  ConvNeXt ONNX dosyası (bkz. fracture_classifier.py). Yüklenemezse
                      ikinci görüş kapanır, YOLO sonuçları yine döner.
-  ANTHROPIC_API_KEY, OPENAI_API_KEY
-                     Ayarlanırsa ve istek llm=true derse Claude ve GPT de okur
+  ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY
+                     Ayarlanırsa ve istek llm=true derse Claude, GPT ve Gemini de okur
                      (bkz. cloud_readers.py). Görüntü bu şirketlere gönderilir.
   BONESCAN_LOCATOR   0 ise ikinci yer gösterici (Faster R-CNN, locator.py) kapanır.
                      Varsayılan açık.
@@ -112,7 +112,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="BoneScan API", version="1.4.0", lifespan=lifespan)
+app = FastAPI(title="BoneScan API", version="1.5.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -134,7 +134,8 @@ def _encode(rgb: np.ndarray) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()
 
 
-def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True, llm: bool = False) -> dict:
+def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
+            llm: bool | list = False) -> dict:
     """Streamlit uygulamasıyla aynı akış.
 
     Ekran yakalamaları genelde küçük olduğu için (ör. 281x416), uzun kenarı
@@ -142,7 +143,7 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
     model bunları zaten 640'a ölçekliyor.
     tiles: tam görüntüye ek olarak örtüşen parçalar da taranır (tiled_inference).
     clf: ConvNeXt ikinci görüş olasılığı ve Grad-CAM ısı haritası eklenir.
-    llm: Claude ve GPT de okur (anahtarı olanlar). En az biri yanıt verirse durum
+    llm: Claude, GPT ve Gemini de okur (anahtarı olanlar; liste verilirse yalnız onlar). En az biri yanıt verirse durum
         oylamadan gelir; yoksa iki modelli akış değişmeden kullanılır.
     ConvNeXt "kırık var" derse Faster R-CNN de yer gösterir. Oylamaya katılmaz.
     """
@@ -161,7 +162,7 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
     h, w = rgb.shape[:2]
 
     clf_result, clf_error = None, None
-    pending = cloud_readers.start(original) if llm else {}  # yerel modeller çalışırken beklesin
+    pending = cloud_readers.start(original, None if llm is True else llm) if llm else {}  # yerel modeller çalışırken beklesin
     t_all = time.perf_counter()
     second, loc_error = [], None
     with _lock:
@@ -231,8 +232,8 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
             "verdict": clf_result["verdict"],
         },
         "classifier_error": clf_error,
-        "votes": votes,  # {"count", "total", "level", "votes": {ad: bool}} ya da None
-        "readers": readers,  # {"claude" | "gpt": {"fracture", "place", "note", "box", "error", ...}}
+        "votes": votes,  # {"count", "total", "level", "votes": {ad: bool}, "observers": [ad]} ya da None
+        "readers": readers,  # {"claude" | "gpt" | "gemini": {"fracture", "place", "note", "box", "error", ...}}
         "second_boxes": second,  # Faster R-CNN: [{"confidence", "box", "confirms_yolo"}]
         "locator_error": loc_error,
         "width": orig_w,

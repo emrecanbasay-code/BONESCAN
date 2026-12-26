@@ -1,8 +1,9 @@
-"""Claude ve GPT'yi ekleyince sonuç düzeliyor mu? FracAtlas'ın 100 test filminde ölçer.
+"""Claude, GPT ve Gemini'yi ekleyince sonuç düzeliyor mu? FracAtlas'ın 100 test filminde ölçer.
 
 Filmler ConvNeXt'in eğitiminde kullanılmayan bölümden rastgele seçildi (50 kırık, 50 normal,
-implantsız). ÜCRETLİDİR: her film Claude'a ve GPT'ye birer kez gönderilir. Kaldığı yerden
-devam eder; hata alan okumalar yeniden denenir.
+implantsız). ÜCRETLİDİR: her film, anahtarı olan her okuyucuya birer kez gönderilir. Kaldığı yerden
+devam eder; yalnız eksik ya da hata alan okumalar gönderilir. Gemini'nin oy kuralını iyileştirip
+iyileştirmediği görülsün diye kural Gemini'li ve Gemini'siz yazılır.
 
     python tools/olc_oylama.py --fracatlas D:\\claude\\BFAI\\FracAtlas\\FracAtlas --limit 10
     python tools/olc_oylama.py --fracatlas D:\\claude\\BFAI\\FracAtlas\\FracAtlas
@@ -20,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 OUT = ROOT / "benchmark_out" / "oylama.json"
-PRICE = {"claude": (4, 20), "gpt": (8, 40)}  # $ / 1M token (giriş, çıkış), Aralık 2026
+PRICE = {"claude": (4, 20), "gpt": (8, 40), "gemini": (4, 20)}  # $ / 1M token (giriş, çıkış), Aralık 2026
 
 
 def rate(rows: list, rule) -> str:
@@ -49,9 +50,11 @@ def main() -> None:
         labels = {r["image_id"]: int(r["fractured"]) for r in csv.DictReader(f)}
     ids = (ROOT / "tools" / "fracatlas_test100.txt").read_text().split()[:a.limit]
     done = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
-    todo = [i for i in ids if i not in done or any(done[i].get(n) is None for n in names)]
+    missing = {i: [n for n in names if done.get(i, {}).get(n) is None] for i in ids}
+    todo = [i for i in ids if missing[i]]
     if todo and not a.evet:
-        print(f"{len(todo)} film {', '.join(names)} ile okunacak. Bu ücretlidir.")
+        reads = ", ".join(f"{n} {sum(n in m for m in missing.values())}" for n in names)
+        print(f"Gönderilecek film sayısı: {reads}. Bu ücretlidir.")
         if input("Devam edilsin mi? (e/h) ").strip().lower() != "e":
             sys.exit("Durduruldu.")
 
@@ -65,7 +68,7 @@ def main() -> None:
     for k, i in enumerate(todo, 1):
         folder = "Fractured" if labels[i] else "Non_fractured"
         with Image.open(a.fracatlas / "images" / folder / i) as im:
-            res = analyze(np.array(im.convert("RGB")), DEFAULT_CONF, llm=True)
+            res = analyze(np.array(im.convert("RGB")), DEFAULT_CONF, llm=missing[i])
         row = done.setdefault(i, {})
         row.update(label=labels[i], yolo=res["count"] > 0, convnext=res["classifier"]["probability"] >= THRESHOLD)
         for n, r in res["readers"].items():
@@ -84,8 +87,11 @@ def main() -> None:
     yes = lambda r, v: r[v] is True or r[v] == "yes"  # noqa: E731
     for v in voters:
         print(f"  {v:9s} {rate(rows, lambda r, v=v: yes(r, v))}")
-    for m in range(1, len(voters) + 1):
-        print(f"  en az {m} oy: {rate(rows, lambda r, m=m: sum(yes(r, v) for v in voters) >= m)}")
+    groups = [[v for v in voters if v != "gemini"], voters] if "gemini" in names else [voters]
+    for group in groups:
+        print(f"Oy verenler: {', '.join(group)}")
+        for m in range(1, len(group) + 1):
+            print(f"  en az {m} oy: {rate(rows, lambda r, m=m, g=group: sum(yes(r, v) for v in g) >= m)}")
 
 
 if __name__ == "__main__":

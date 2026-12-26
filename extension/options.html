@@ -42,8 +42,8 @@
   <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="clf" type="checkbox" style="width:auto"> İkinci görüş (ConvNeXt) ve ısı haritası</label>
   <div class="hint">Grafinin genelinde kırık olasılığını veren ikinci bir model. YOLO kutularını silmez; iki model çeliştiğinde uyarı ekler. Isı haritası (Grad-CAM) modelin nereye baktığını gösterir. Bu model kırık derse ikinci yer gösterici (Faster R-CNN) de yeşil kutu çizer.</div>
 
-  <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="llm" type="checkbox" style="width:auto"> Claude ve GPT'ye de sor</label>
-  <div class="hint"><b>Açıkken seçilen görüntü Anthropic ve OpenAI sunucularına (yurt dışı) gönderilir</b> ve her analiz ücretlidir. Kurum onayı olmadan hasta grafisi göndermeyin. API anahtarları buraya değil, sunucudaki <code>anahtarlar.env</code> dosyasına yazılır.</div>
+  <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="llm" type="checkbox" style="width:auto"> Claude, GPT ve Gemini'ye de sor</label>
+  <div class="hint"><b>Açıkken seçilen görüntü, sunucuda anahtarı olan şirketlere (Anthropic, OpenAI, Google; yurt dışı) gönderilir</b> ve her analiz ücretlidir. Kurum onayı olmadan hasta grafisi göndermeyin. API anahtarları buraya değil, sunucudaki <code>anahtarlar.env</code> dosyasına yazılır.</div>
 
   <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="autoSelect" type="checkbox" style="width:auto"> Röntgen alanını otomatik seç</label>
   <div class="hint">Kısayola basınca röntgen bulunur ve seçili gösterilir. Enter ile onaylarsınız, yanlışsa fareyle yeniden çizersiniz.</div>
