@@ -50,6 +50,11 @@ class TunnelTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "başka bir"):
             self.start(IN_USE)
 
+    def test_stop_kills_children_on_windows(self):
+        with mock.patch.object(tunel.os, "name", "nt"), mock.patch.object(tunel.subprocess, "call") as call:
+            tunel.stop(mock.Mock(pid=42))
+        self.assertEqual(call.call_args[0][0], ["taskkill", "/PID", "42", "/T", "/F"])
+
     def test_password_is_kept(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "sifre.txt"

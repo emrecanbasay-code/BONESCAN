@@ -53,6 +53,16 @@ def find_ngrok() -> str:
     return found
 
 
+def stop(process) -> None:
+    """ngrok'u alt süreçleriyle kapatır. pyngrok'un ngrok komutu asıl ngrok'u ayrı süreçte açar;
+    yalnız üsttekini kapatmak tüneli açık bırakır, sonra açılan şifresiz sunucu internete çıkardı."""
+    if os.name == "nt":
+        subprocess.call(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        process.terminate()
+
+
 def _launch(ngrok: str, port: int) -> tuple:
     """ngrok'u açar. Döner: (süreç, adres, hata kodu); adres ya da hata kodu None'dır."""
     # inspect kapalı: ngrok'un yerel paneli görüntüleri ve şifreyi göstermesin.
@@ -79,9 +89,9 @@ def _launch(ngrok: str, port: int) -> tuple:
         if m := re.search(r"\burl=\"?(https://[^\s\"]+)", line):
             return process, m[1], None
         if m := re.search(r"ERR_NGROK_\d+", line):
-            process.terminate()
+            stop(process)
             return process, None, m[0]
-    process.terminate()
+    stop(process)
     return process, None, "yanıt yok"
 
 

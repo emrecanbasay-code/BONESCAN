@@ -71,7 +71,7 @@ def main() -> None:
 """, flush=True)
         uvicorn.run("api.main:app", host="127.0.0.1", port=args.port)
     finally:
-        process.terminate()
+        tunel.stop(process)
 
 
 if __name__ == "__main__":
