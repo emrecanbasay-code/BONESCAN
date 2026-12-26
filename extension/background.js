@@ -1,6 +1,6 @@
 import { getSettings, originPattern } from "./settings.js";
 
-const REQUEST_TIMEOUT_MS = 210000; // Claude ve GPT en çok ~190 sn bekletebilir
+const REQUEST_TIMEOUT_MS = 120000;
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === "install") {
@@ -39,7 +39,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 async function analyze(imageDataUrl) {
-  const { apiUrl, apiKey, conf, tiles, clf, llm } = await getSettings();
+  const { apiUrl, apiKey, conf, tiles, clf } = await getSettings();
   if (!apiUrl) throw new Error("API adresi ayarlanmamış. Eklenti ayarlarından girin.");
 
   const granted = await chrome.permissions.contains({ origins: [originPattern(apiUrl)] });
@@ -50,7 +50,6 @@ async function analyze(imageDataUrl) {
   form.append("conf", String(conf));
   form.append("tiles", tiles ? "true" : "false");
   form.append("clf", clf ? "true" : "false");
-  form.append("llm", llm ? "true" : "false");
 
   const headers = {};
   if (apiKey) headers["X-API-Key"] = apiKey;

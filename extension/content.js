@@ -76,7 +76,6 @@
         .caption { color: #6c757d; font-size: 11px; margin-top: 6px; }
         details { margin-top: 10px; font-size: 13px; }
         summary { cursor: pointer; font-weight: 600; }
-        table.votes { margin: 0 0 6px; } table.votes td { vertical-align: top; } table.votes td:first-child { width: 38%; } details p { margin: 8px 0 0; line-height: 1.4; }
         td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 11px; white-space: nowrap; }
         .meta { color: #6c757d; font-size: 13px; margin-bottom: 10px; }
         .result { width: 100%; border-radius: 8px; background: #111; display: block; }
@@ -260,52 +259,9 @@
     clf_fracture: ["Olası kırık", "Sınıflandırıcı kırık diyor ama YOLO yerini bulamadı. Görüntünün tamamını dikkatle inceleyin."],
     unsure: ["Belirsiz", "YOLO kutu bulmadı ve sınıflandırıcı emin değil. Görüntüyü dikkatle inceleyin."],
     agree_clear: ["Kırık saptanmadı", "İki model de kırık bulmadı."],
-    vote_suspect: ["Kırık şüphesi", ""],
-    vote_review: ["Hekim baksın", ""],
-    vote_clear: ["Kırık saptanmadı", ""],
   };
 
-  const READERS = { claude: "Claude", gpt: "GPT" };
-
-  // Okuyucuların oyları (API: votes, readers)
-  function votesHtml(res, clf) {
-    const v = res.votes.votes, readers = res.readers || {};
-    const mark = (on) => (on ? `<b class="pos">Kırık</b>` : `<b class="neg">Yok</b>`);
-    const unsure = Object.values(readers).some((r) => r.fracture === "uncertain");
-    const advice = res.votes.tile_only
-      ? "Hiçbir okuyucu kırık demedi, ama parçalı tarama bir alan işaretledi. Mavi kutuyu inceleyin."
-      : {
-          suspect: "En az iki okuyucu kırık diyor.",
-          review: res.votes.count
-            ? "Okuyucular anlaşamadı: yalnızca biri kırık diyor. Görüntüyü dikkatle inceleyin."
-            : unsure ? "Kırık diyen yok, ama bir okuyucu emin değil. Görüntüyü dikkatle inceleyin." : "",
-          clear: "Hiçbir okuyucu kırık görmedi. Bu, kırığı dışlamaz; klinik şüphe varsa görüntüyü yeniden değerlendirin.",
-        }[res.votes.level];
-    const box = res.votes.tile_only ? "info" : { suspect: "warn", review: "info", clear: "note" }[res.votes.level];
-    const llmRows = Object.entries(readers).map(([name, r]) => {
-      const label = READERS[name] || escapeHtml(name);
-      if (r.error) return `<tr><td>${label}</td><td>${escapeHtml(r.error)}</td></tr>`;
-      const answer = r.fracture === "uncertain" ? `<b class="unsure">Emin değil</b>` : mark(r.fracture === "yes");
-      const detail = [r.place, r.note].filter(Boolean).map(escapeHtml).join(" · ");
-      return `<tr><td>${label}</td><td>${answer}${detail ? `<div class="caption">${detail}</div>` : ""}</td></tr>`;
-    }).join("");
-    return `
-      <div class="${box}"><b>${res.votes.count}/${res.votes.total} oy.</b> ${advice}</div>
-      <table class="votes"><tbody>
-        <tr><td>YOLOv7</td><td>${mark(v.yolo)}</td></tr>
-        <tr><td>ConvNeXt (%${Math.round(clf.probability * 100)})</td><td>${mark(v.convnext)}</td></tr>
-        ${llmRows}
-      </tbody></table>
-      <div class="caption" style="margin-bottom:10px">Kesikli kutular Claude (pembe) ve GPT'nin (mor) gösterdiği yaklaşık yerdir.</div>`;
-  }
-
-  // Hiçbir dış okuyucu yanıt vermediyse nedenini göster
-  function readerErrorsHtml(res) {
-    return Object.entries(res.readers || {}).filter(([, r]) => r.error)
-      .map(([n, r]) => `<div class="note">${READERS[n] || escapeHtml(n)} okuyamadı: ${escapeHtml(r.error)}</div>`).join("");
-  }
-
-  // İkinci yer gösterici (API: second_boxes). Oylamaya katılmaz.
+  // İkinci yer gösterici (API: second_boxes). Duruma karışmaz.
   function secondBoxesHtml(res) {
     const boxes = res.second_boxes || [];
     if (!boxes.length) {
@@ -325,26 +281,21 @@
     const clf = res.classifier || null;
     let code = res.status?.code || "yolo_only";
     if (code === "yolo_fracture" && clf?.verdict === "unsure") code = "yolo_fracture_unsure";
-    const flagged = ["agree_fracture", "yolo_fracture", "yolo_fracture_unsure", "clf_fracture", "vote_suspect"].includes(code)
+    const flagged = ["agree_fracture", "yolo_fracture", "yolo_fracture_unsure", "clf_fracture"].includes(code)
       || (code === "yolo_only" && res.count > 0);
     const [title, explanation] = STATUS_TR[code]
       || (res.count > 0 ? ["Kırık saptandı", ""] : ["Kırık saptanmadı", ""]);
-    const amber = code === "unsure" || code === "vote_review";
-    const icon = flagged ? "🔴" : amber ? "🟡" : "🟢";
-    const cls = flagged ? "pos" : amber ? "unsure" : "neg";
+    const icon = flagged ? "🔴" : code === "unsure" ? "🟡" : "🟢";
+    const cls = flagged ? "pos" : code === "unsure" ? "unsure" : "neg";
 
     let second = "";
-    if (res.votes) {
-      second = votesHtml(res, clf);
-    } else if (clf) {
+    if (clf) {
       const text = `<b>İkinci görüş (ConvNeXt):</b> kırık olasılığı <b>%${Math.round(clf.probability * 100)}</b>. ${explanation}`;
       const box = code === "clf_fracture" ? "warn" : ["yolo_fracture", "yolo_fracture_unsure", "unsure"].includes(code) ? "info" : "note";
       second = `<div class="${box}">${code === "clf_fracture" ? "⚠️ " : ""}${text}</div>`;
     } else if (res.classifier_error) {
       second = `<div class="note">İkinci görüş kullanılamadı: ${escapeHtml(res.classifier_error)}</div>`;
     }
-
-    if (!res.votes) second += readerErrorsHtml(res);
 
     second += secondBoxesHtml(res);
 

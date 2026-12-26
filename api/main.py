@@ -4,8 +4,8 @@ Streamlit uygulamasıyla aynı modelleri ve aynı akışı kullanan küçük bir
 YOLOv7 kırık tespiti (isteğe bağlı parçalı tarama), ConvNeXt ikinci görüş ve
 Grad-CAM ısı haritası. Chrome eklentisi ekrandan yakaladığı görüntüyü buraya gönderir.
 
-Gizlilik: Görüntüler yalnızca bellekte işlenir; diske yazılmaz, loglanmaz. llm=true
-istenmedikçe bu sunucudan dışarı çıkmaz.
+Gizlilik: Görüntüler yalnızca bellekte işlenir; diske yazılmaz, loglanmaz. Bu
+sunucudan dışarı çıkmaz.
 
 Ortam değişkenleri:
   BONESCAN_API_KEY   Ayarlanırsa her istekte X-API-Key başlığı bu değerle eşleşmelidir.
@@ -13,9 +13,6 @@ Ortam değişkenleri:
   BONESCAN_IMG_SIZE  Model giriş boyutu (varsayılan: 2560, Streamlit uygulamasıyla aynı)
   BONESCAN_CLF_PATH  ConvNeXt ONNX dosyası (bkz. fracture_classifier.py). Yüklenemezse
                      ikinci görüş kapanır, YOLO sonuçları yine döner.
-  ANTHROPIC_API_KEY, OPENAI_API_KEY
-                     Ayarlanırsa ve istek llm=true derse Claude ve GPT de okur
-                     (bkz. cloud_readers.py). Görüntü bu şirketlere gönderilir.
   BONESCAN_LOCATOR   0 ise ikinci yer gösterici (Faster R-CNN, locator.py) kapanır.
                      Varsayılan açık.
 """
@@ -42,7 +39,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)  # models/ ve utils/ göreli yollarla yükleniyor
 
-import cloud_readers  # noqa: E402
 import locator  # noqa: E402
 import tiled_inference  # noqa: E402
 from singleinference_yolov7 import SingleInference_YOLOV7  # noqa: E402
@@ -112,7 +108,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="BoneScan API", version="1.4.0", lifespan=lifespan)
+app = FastAPI(title="BoneScan API", version="1.6.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -134,7 +130,7 @@ def _encode(rgb: np.ndarray) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()
 
 
-def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True, llm: bool = False) -> dict:
+def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True) -> dict:
     """Streamlit uygulamasıyla aynı akış.
 
     Ekran yakalamaları genelde küçük olduğu için (ör. 281x416), uzun kenarı
@@ -142,9 +138,7 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
     model bunları zaten 640'a ölçekliyor.
     tiles: tam görüntüye ek olarak örtüşen parçalar da taranır (tiled_inference).
     clf: ConvNeXt ikinci görüş olasılığı ve Grad-CAM ısı haritası eklenir.
-    llm: Claude ve GPT de okur (anahtarı olanlar). En az biri yanıt verirse durum
-        oylamadan gelir; yoksa iki modelli akış değişmeden kullanılır.
-    ConvNeXt "kırık var" derse Faster R-CNN de yer gösterir. Oylamaya katılmaz.
+    ConvNeXt "kırık var" derse Faster R-CNN de yer gösterir; duruma karışmaz.
     """
     from fracture_classifier import THRESHOLD, combine, heatmap_overlay
 
@@ -161,13 +155,12 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
     h, w = rgb.shape[:2]
 
     clf_result, clf_error = None, None
-    pending = cloud_readers.start(original) if llm else {}  # yerel modeller çalışırken beklesin
     t_all = time.perf_counter()
     second, loc_error = [], None
     with _lock:
         model = get_model()
         model.conf_thres = conf
-        dets, full_hit = tiled_inference.scan(model, rgb, tiles=tiles)
+        dets = tiled_inference.detect(model, rgb, tiles=tiles)
         if clf:
             classifier = get_classifier()
             if classifier is None:
@@ -191,32 +184,13 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
             else:
                 loc_error = _loc_error  # kapalıysa None: hata değil
 
-    readers = {name: f.result() for name, f in pending.items()}
-    for name, rd in readers.items():
-        if rd["box"]:
-            rd["box"] = [int(round(v * k)) for v, k in zip(rd["box"], (w / orig_w, h / orig_h) * 2)]
-
-    annotated = tiled_inference.draw(rgb, dets, second, readers)
+    annotated = tiled_inference.draw(rgb, dets, second)
     heatmap = None
     cam = clf_result.get("cam") if clf_result else None
     if cam is not None:
-        heatmap = _encode(tiled_inference.draw(heatmap_overlay(rgb, cam), dets, second, readers))
+        heatmap = _encode(tiled_inference.draw(heatmap_overlay(rgb, cam), dets, second))
 
     code, title, explanation = combine(len(dets), clf_result)
-    votes = None
-    if clf_result and readers:
-        votes = cloud_readers.vote(full_hit, clf_result["probability"] >= THRESHOLD, readers)
-    if votes:
-        code, title, explanation = {
-            "suspect": ("vote_suspect", "Fracture Suspected", "At least two readers flag a fracture."),
-            "review": ("vote_review", "Needs Review", "The readers disagree or are unsure."),
-            "clear": ("vote_clear", "No Fracture Detected", "No reader flags a fracture."),
-        }[votes["level"]]
-        # Hiçbir okuyucu kırık demedi ama parçalı tarama kutu buldu: kutuyu yeşil sonucun altında gizleme.
-        votes["tile_only"] = bool(dets) and votes["level"] == "clear"
-        if votes["tile_only"]:
-            code, title, explanation = ("vote_review", "Needs Review",
-                                        "No reader flags a fracture, but the tiled scan marked an area.")
     confs = [d["confidence"] for d in dets]
     for d in dets + second:
         d["box"] = [int(round(v)) for v in d["box"]]
@@ -231,8 +205,6 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
             "verdict": clf_result["verdict"],
         },
         "classifier_error": clf_error,
-        "votes": votes,  # {"count", "total", "level", "votes": {ad: bool}} ya da None
-        "readers": readers,  # {"claude" | "gpt": {"fracture", "place", "note", "box", "error", ...}}
         "second_boxes": second,  # Faster R-CNN: [{"confidence", "box", "confirms_yolo"}]
         "locator_error": loc_error,
         "width": orig_w,
@@ -259,9 +231,7 @@ def health(x_api_key: str | None = Header(default=None)):
     check_key(x_api_key)
     return {"status": "ok", "model_loaded": _model is not None, "auth": bool(API_KEY),
             "classifier_loaded": _clf is not None, "heatmap": bool(_clf is not None and _clf.has_cam),
-            "locator_loaded": _loc is not None,
-            "readers": cloud_readers.available(),
-            "readers_blocked": bool(cloud_readers.configured()) and not cloud_readers.allowed()}
+            "locator_loaded": _loc is not None}
 
 
 @app.post("/predict")
@@ -270,7 +240,6 @@ def predict(
     conf: float = Form(DEFAULT_CONF),
     tiles: bool = Form(False),
     clf: bool = Form(True),
-    llm: bool = Form(False),
     x_api_key: str | None = Header(default=None),
 ):
     check_key(x_api_key)
@@ -292,4 +261,4 @@ def predict(
     if min(img.size) < 32:
         raise HTTPException(status_code=422, detail="Seçilen alan çok küçük")
 
-    return analyze(np.array(img), conf, tiles=tiles, clf=clf, llm=llm)
+    return analyze(np.array(img), conf, tiles=tiles, clf=clf)

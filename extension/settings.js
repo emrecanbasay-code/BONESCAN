@@ -1,5 +1,5 @@
 // Ortak ayarlar (background ve options sayfası kullanır)
-export const DEFAULTS = { apiUrl: "", apiKey: "", conf: 0.05, tiles: false, clf: true, llm: false, autoSelect: true, maskText: true };
+export const DEFAULTS = { apiUrl: "", apiKey: "", conf: 0.05, tiles: false, clf: true, autoSelect: true, maskText: true };
 
 export const LOCAL_URL = "http://127.0.0.1:7860";
 
