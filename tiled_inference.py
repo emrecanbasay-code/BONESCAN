@@ -84,7 +84,7 @@ def _run(model, rgb: np.ndarray, offset=(0, 0), source="full") -> list:
 def scan(model, rgb: np.ndarray, tiles: bool = True) -> tuple:
     """detect() ile aynı; ayrıca yalnız tam görüntü taramasının kutu bulup bulmadığını verir.
 
-    Üç okuyuculu oylama tam görüntü taramasıyla ölçüldü. Parçalı tarama daha çok
+    Oylama tam görüntü taramasıyla ölçüldü. Parçalı tarama daha çok
     yanlış alarm verdiği için oya katılmaz, yalnızca kutu ekler.
     """
     dets = _run(model, rgb)
@@ -101,8 +101,23 @@ def detect(model, rgb: np.ndarray, tiles: bool = True) -> list:
     return scan(model, rgb, tiles)[0]
 
 
-def draw(rgb: np.ndarray, dets: list, second: list = ()) -> np.ndarray:
-    """dets: YOLO kutuları. second: ikinci yer göstericinin kutuları (yeşil)."""
+def _dashed(img: np.ndarray, box: list, color: tuple, thick: int) -> None:
+    """Kesikli dikdörtgen: dil modellerinin kutuları yaklaşıktır, öyle görünsün."""
+    x0, y0, x1, y1 = box
+    dash = max(4, round(max(img.shape[:2]) / 110))
+    for x in range(x0, x1, 2 * dash):
+        for y in (y0, y1):
+            cv2.line(img, (x, y), (min(x + dash, x1), y), color, thick)
+    for y in range(y0, y1, 2 * dash):
+        for x in (x0, x1):
+            cv2.line(img, (x, y), (x, min(y + dash, y1)), color, thick)
+
+
+READER_COLORS = {"claude": ("Claude", (255, 90, 140)), "gpt": ("GPT", (200, 120, 255))}
+
+
+def draw(rgb: np.ndarray, dets: list, second: list = (), readers: dict | None = None) -> np.ndarray:
+    """dets: YOLO kutuları. second: Faster R-CNN (yeşil). readers: Claude ve GPT (kesikli)."""
     img = rgb.copy()
     thick = max(2, round(max(img.shape[:2]) / 500))
     font = max(0.5, max(img.shape[:2]) / 1300)
@@ -121,4 +136,13 @@ def draw(rgb: np.ndarray, dets: list, second: list = ()) -> np.ndarray:
             y = max(14, y1 - 6)
         cv2.putText(img, f'R-CNN {d["confidence"]:.2f}', (x0, y),
                     cv2.FONT_HERSHEY_SIMPLEX, font, (60, 220, 90), max(1, thick - 1))
+    for name, r in (readers or {}).items():
+        if r.get("box"):
+            label, color = READER_COLORS[name]
+            _dashed(img, [int(round(v)) for v in r["box"]], color, max(1, thick - 1))
+            # Yazılar kutunun sağında: Claude altta, GPT üstte (YOLO ve R-CNN yazılarıyla çakışmasın)
+            tx = min(int(r["box"][2]) + 4, img.shape[1] - int(130 * font))
+            ty = int(r["box"][3]) if name == "claude" else int(r["box"][1]) + int(24 * font)
+            cv2.putText(img, label, (max(0, tx), min(max(14, ty), img.shape[0] - 4)),
+                        cv2.FONT_HERSHEY_SIMPLEX, font, color, max(1, thick - 1))
     return img

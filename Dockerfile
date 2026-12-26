@@ -21,7 +21,7 @@ RUN pip install -r /tmp/requirements-api.txt
 # Hugging Face Spaces kullanıcı kimliği 1000 ile çalıştırır
 RUN useradd -m -u 1000 user
 WORKDIR /home/user/app
-COPY --chown=user singleinference_yolov7.py tiled_inference.py fracture_classifier.py locator.py vlm_reader.py ./
+COPY --chown=user singleinference_yolov7.py tiled_inference.py fracture_classifier.py locator.py cloud_readers.py ./
 COPY --chown=user models ./models
 COPY --chown=user utils ./utils
 COPY --chown=user weights ./weights

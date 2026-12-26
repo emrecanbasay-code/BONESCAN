@@ -1,5 +1,0 @@
-# MSK-LLaVA üçüncü okuyucu (vlm_reader.py), isteğe bağlı. requirements-api.txt'e ek olarak kurulur.
-transformers>=4.51,<5
-timm>=1.0.15
-safetensors>=0.4.3
-huggingface-hub>=0.34

@@ -20,14 +20,12 @@ Streamlit uygulaması (`app.py`) bu eklemelerden etkilenmez.
 
 ### Kendi bilgisayarında çalıştırma (Google Cloud gerekmez)
 
-Windows'ta `yerel_baslat.bat` dosyasını çift tıklayın. İlk seferde sanal ortamı kurar ve
-modelleri indirir (toplam yaklaşık 10 GB); sonrakilerde doğrudan başlar. Eklenti ayarlarında
-**yerel adresi kullan** > **Kaydet**. Python 3.11 veya üstü gerekir.
+Windows'ta `yerel_baslat.bat` dosyasını çift tıklayın. İlk seferde sanal ortamı kurar ve modelleri
+indirir (yaklaşık 0,5 GB, ayrıca Python paketleri); sonrakilerde doğrudan başlar. Eklenti ayarlarında
+**yerel adresi kullan** > **Kaydet**. Python 3.11 veya üstü gerekir, ekran kartı gerekmez, sunucu
+yaklaşık 2,5 GB bellek kullanır.
 
-- Üç okuyucu için 16 GB bellek önerilir. Yetmezse `yerel_baslat.bat --hafif` MSK-LLaVA'yı
-  kapatır; YOLOv7, ConvNeXt ve Faster R-CNN çalışır.
-- Başka sistemlerde: `pip install torch torchvision -r requirements-api.txt -r requirements-msk.txt`
-  ve `python tools/yerel_sunucu.py`.
+Başka sistemlerde: `pip install torch torchvision -r requirements-api.txt` ve `python tools/yerel_sunucu.py`.
 
 ## İkinci yer gösterici: Faster R-CNN
 
@@ -44,26 +42,37 @@ deyince yeşil kutu çizer. YOLOv7'nin kutularını silmez, oylamaya katılmaz. 
 yalnızca 15 kırık içerir. İmplantlı filmler hariçtir; dedektör implantı kırık diye kutulayabilir ve
 çocuklarda büyüme plağında yanlış kutu verebilir.
 
-## Üçüncü okuyucu: MSK-LLaVA ve oylama
+## Claude ve GPT okuyucuları ve oylama
 
-`vlm_reader.py`, [MSK-LLaVA](https://huggingface.co/ECOFRI/MSK-LLaVA) (arXiv 2611.39669) modelinin
-yazdığı rapordan yalnızca "kırık var / yok" oyunu alır. `BONESCAN_MSK=1` ile açılır, varsayılan
-kapalıdır; Cloud Run ayarındaki 4 GB bellek bu model için yetmez.
+`cloud_readers.py` aynı grafiyi Claude'a ve GPT'ye, yerel modeller çalışırken aynı anda sorar. İkisi
+birbirinin ve yerel modellerin sonucunu görmez. YOLOv7 ve ConvNeXt ile birlikte oy verirler:
+2 ve üstü oy kırık şüphesi, 1 oy hekim baksın, 0 oy bulgu yok. "Emin değil" oy sayılmaz ama yeşil
+sonucu engeller. Yanıt gelmezse iki yerel modelle devam edilir.
 
-| Oy | Eklentide | FracAtlas'taki kırık oranı |
+**Açmak için:** `anahtarlar.ornek.env` dosyasını `anahtarlar.env` adıyla kopyalayıp API anahtarlarını
+yazın, sunucuyu yeniden başlatın, eklentide **Claude ve GPT'ye de sor**'u açın. Varsayılan kapalıdır.
+
+- **Gizlilik:** Açıkken görüntü Anthropic ve OpenAI sunucularına, yurt dışına gider. Kurum onayı olmadan
+  hasta grafisi göndermeyin.
+- **Ücret:** Her analiz API hesabınızdan harcar; Claude ve ChatGPT abonelikleri bunu kapsamaz.
+- **İnternete açık sunucu:** `BONESCAN_API_KEY` ayarlanmadıkça bu okuyucular çalışmaz.
+- **Ayarlar:** `BONESCAN_CLAUDE_MODEL`, `BONESCAN_GPT_MODEL`, `BONESCAN_LLM_EFFORT` (low, medium, high).
+
+**Bu oylama henüz ölçülmedi.** Kendi anahtarınızla ölçmek için (ücretlidir, önce `--limit 10` deneyin):
+
+```bash
+python tools/olc_oylama.py --fracatlas ~/FracAtlas --limit 10
+```
+
+Karşılaştırma için iki yerel modelin aynı 100 filmdeki sonucu (50 kırık, 50 normal, FracAtlas):
+
+| Kural | Yakalanan kırık | Doğru normal |
 |---|---|---|
-| 2-3 | Kırık şüphesi | 45 filmin 42'si |
-| 1 | Hekim baksın | 19 filmin 6'sı |
-| 0 | Bulgu yok (kırığı dışlamaz) | 36 filmin 2'si |
+| YOLOv7 ya da ConvNeXt kırık diyor | 45/50 | 41/50 |
+| İkisi de kırık diyor | 31/50 | 49/50 |
 
-Ölçüm: ConvNeXt'in eğitiminde kullanılmayan FracAtlas test bölümünden rastgele 50 kırık ve 50 normal
-film (implantlı ve çoklu çekimler hariç), bu API'deki görüntü işleme adımlarıyla, YOLO eşiği 0,05,
-parçalı tarama kapalı. "En az iki oy" kuralı kırıkların 42/50'sini yakaladı, normallerin 47/50'sine
-kırık demedi. Sınırlar: kural aynı 100 filmde seçildi, YOLOv7'nin eğitim verisi bilinmiyor, kırık oranı
-gerçek hayattakinden yüksek ve FracAtlas etiketlerinde hatalar var (ör. IMG0000477). Küçük kırıkların
-bir kısmı üç okuyucudan da kaçıyor. Araştırma amaçlıdır; tanı için kullanılmaz.
-
-**Lisans:** MSK-LLaVA ağırlıkları CC BY-NC 4.0'dır, ticari kullanım yasaktır. Ağırlıklar bu depoda yoktur.
+YOLOv7'nin eğitim verisi bilinmiyor ve FracAtlas etiketlerinde hatalar var (ör. IMG0000477).
+Araştırma amaçlıdır; tanı için kullanılmaz.
 
 
 ## Model karşılaştırması (FracAtlas)

@@ -76,7 +76,7 @@
         .caption { color: #6c757d; font-size: 11px; margin-top: 6px; }
         details { margin-top: 10px; font-size: 13px; }
         summary { cursor: pointer; font-weight: 600; }
-        table.votes { margin: 0 0 10px; } details + .note, details + .info { margin-top: 10px; } details p { margin: 8px 0 0; line-height: 1.4; }
+        table.votes { margin: 0 0 6px; } table.votes td { vertical-align: top; } table.votes td:first-child { width: 38%; } details p { margin: 8px 0 0; line-height: 1.4; }
         td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 11px; white-space: nowrap; }
         .meta { color: #6c757d; font-size: 13px; margin-bottom: 10px; }
         .result { width: 100%; border-radius: 8px; background: #111; display: block; }
@@ -265,29 +265,44 @@
     vote_clear: ["Kırık saptanmadı", ""],
   };
 
-  // Üç okuyucunun oyları (API: votes, msk)
+  const READERS = { claude: "Claude", gpt: "GPT" };
+
+  // Okuyucuların oyları (API: votes, readers)
   function votesHtml(res, clf) {
-    const v = res.votes.votes;
+    const v = res.votes.votes, readers = res.readers || {};
     const mark = (on) => (on ? `<b class="pos">Kırık</b>` : `<b class="neg">Yok</b>`);
+    const unsure = Object.values(readers).some((r) => r.fracture === "uncertain");
     const advice = res.votes.tile_only
-      ? "Üç okuyucu kırık görmedi, ama parçalı tarama bir alan işaretledi. Mavi kutuyu inceleyin."
+      ? "Hiçbir okuyucu kırık demedi, ama parçalı tarama bir alan işaretledi. Mavi kutuyu inceleyin."
       : {
-      suspect: "En az iki okuyucu kırık diyor.",
-      review: "Okuyucular anlaşamadı: yalnızca biri kırık diyor. Görüntüyü dikkatle inceleyin.",
-      clear: "Üç okuyucu da kırık görmedi. Bu, kırığı dışlamaz; klinik şüphe varsa görüntüyü yeniden değerlendirin.",
-    }[res.votes.level];
+          suspect: "En az iki okuyucu kırık diyor.",
+          review: res.votes.count
+            ? "Okuyucular anlaşamadı: yalnızca biri kırık diyor. Görüntüyü dikkatle inceleyin."
+            : unsure ? "Kırık diyen yok, ama bir okuyucu emin değil. Görüntüyü dikkatle inceleyin." : "",
+          clear: "Hiçbir okuyucu kırık görmedi. Bu, kırığı dışlamaz; klinik şüphe varsa görüntüyü yeniden değerlendirin.",
+        }[res.votes.level];
     const box = res.votes.tile_only ? "info" : { suspect: "warn", review: "info", clear: "note" }[res.votes.level];
+    const llmRows = Object.entries(readers).map(([name, r]) => {
+      const label = READERS[name] || escapeHtml(name);
+      if (r.error) return `<tr><td>${label}</td><td>${escapeHtml(r.error)}</td></tr>`;
+      const answer = r.fracture === "uncertain" ? `<b class="unsure">Emin değil</b>` : mark(r.fracture === "yes");
+      const detail = [r.place, r.note].filter(Boolean).map(escapeHtml).join(" · ");
+      return `<tr><td>${label}</td><td>${answer}${detail ? `<div class="caption">${detail}</div>` : ""}</td></tr>`;
+    }).join("");
     return `
-      <div class="${box}"><b>${res.votes.count}/3 oy.</b> ${advice}</div>
+      <div class="${box}"><b>${res.votes.count}/${res.votes.total} oy.</b> ${advice}</div>
       <table class="votes"><tbody>
-        <tr><td>YOLOv7 (yeri gösterir)</td><td>${mark(v.yolo)}</td></tr>
-        <tr><td>ConvNeXt (olasılık %${Math.round(clf.probability * 100)})</td><td>${mark(v.convnext)}</td></tr>
-        <tr><td>MSK-LLaVA</td><td>${mark(v.msk)}</td></tr>
+        <tr><td>YOLOv7</td><td>${mark(v.yolo)}</td></tr>
+        <tr><td>ConvNeXt (%${Math.round(clf.probability * 100)})</td><td>${mark(v.convnext)}</td></tr>
+        ${llmRows}
       </tbody></table>
-      <details><summary>MSK-LLaVA raporu (İngilizce)</summary>
-        <p>${escapeHtml(res.msk.report)}</p>
-        <div class="caption">Yalnızca "kırık var / yok" oyu kullanılır. Rapordaki kemik adı, alçı, implant ve öykü bilgileri sık sık yanlıştır.</div>
-      </details>`;
+      <div class="caption" style="margin-bottom:10px">Kesikli kutular Claude (pembe) ve GPT'nin (mor) gösterdiği yaklaşık yerdir.</div>`;
+  }
+
+  // Hiçbir dış okuyucu yanıt vermediyse nedenini göster
+  function readerErrorsHtml(res) {
+    return Object.entries(res.readers || {}).filter(([, r]) => r.error)
+      .map(([n, r]) => `<div class="note">${READERS[n] || escapeHtml(n)} okuyamadı: ${escapeHtml(r.error)}</div>`).join("");
   }
 
   // İkinci yer gösterici (API: second_boxes). Oylamaya katılmaz.
@@ -329,7 +344,7 @@
       second = `<div class="note">İkinci görüş kullanılamadı: ${escapeHtml(res.classifier_error)}</div>`;
     }
 
-    if (!res.votes && res.msk_error) second += `<div class="note">Üçüncü okuyucu kullanılamadı: ${escapeHtml(res.msk_error)}</div>`;
+    if (!res.votes) second += readerErrorsHtml(res);
 
     second += secondBoxesHtml(res);
 

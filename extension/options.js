@@ -15,7 +15,7 @@ function readForm() {
     conf: parseFloat($("conf").value),
     tiles: $("tiles").checked,
     clf: $("clf").checked,
-    msk: $("msk").checked,
+    llm: $("llm").checked,
     autoSelect: $("autoSelect").checked,
     maskText: $("maskText").checked,
   };
@@ -40,7 +40,7 @@ async function init() {
   $("conf").value = String(s.conf ?? DEFAULTS.conf);
   $("tiles").checked = s.tiles ?? DEFAULTS.tiles;
   $("clf").checked = s.clf ?? DEFAULTS.clf;
-  $("msk").checked = s.msk ?? DEFAULTS.msk;
+  $("llm").checked = s.llm ?? DEFAULTS.llm;
   $("autoSelect").checked = s.autoSelect ?? DEFAULTS.autoSelect;
   $("maskText").checked = s.maskText ?? DEFAULTS.maskText;
 }
@@ -73,8 +73,10 @@ $("test").addEventListener("click", async () => {
     if (j.classifier_loaded === false) text += " İkinci görüş bu sunucuda kapalı.";
     else if (j.classifier_loaded && !j.heatmap) text += " İkinci görüş hazır, ısı haritası kapalı.";
     if (j.locator_loaded) text += " İkinci yer gösterici (Faster R-CNN) hazır.";
-    if (j.msk_loaded) text += " Üçüncü okuyucu (MSK-LLaVA) hazır.";
-    else if (j.msk_enabled) text += " Üçüncü okuyucu yüklenemedi; iki modelle çalışıyor.";
+    const names = { claude: "Claude", gpt: "GPT" };
+    if (j.readers?.length) text += ` Dış okuyucular: ${j.readers.map((n) => names[n]).join(", ")}.`;
+    else if (s.llm && j.readers_blocked) text += " Claude/GPT kapalı: sunucuda BONESCAN_API_KEY ayarlanmalı.";
+    else if (s.llm) text += " Claude/GPT kapalı: sunucuda API anahtarı yok.";
     say(text, true);
   } catch (_) {
     say("Sunucuya ulaşılamadı. Adresi ve ağ erişimini kontrol edin.", false);

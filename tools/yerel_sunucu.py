@@ -1,10 +1,10 @@
 """BoneScan API'sini bu bilgisayarda çalıştırır (Google Cloud gerekmez).
 
 Windows'ta yerel_baslat.bat bunu çağırır. Yalnızca 127.0.0.1'i dinler: ağdaki başka
-bilgisayarlar erişemez, görüntüler bilgisayardan çıkmaz.
+bilgisayarlar erişemez. Görüntüler, eklentide "Claude ve GPT'ye de sor" açılmadıkça
+bilgisayardan çıkmaz.
 
-    python tools/yerel_sunucu.py            # üç okuyucu (yaklaşık 8 GB boş bellek önerilir)
-    python tools/yerel_sunucu.py --hafif    # MSK-LLaVA olmadan
+    python tools/yerel_sunucu.py
 """
 
 from __future__ import annotations
@@ -39,18 +39,30 @@ def ensure_weights(path: Path = WEIGHTS) -> None:
     tmp.replace(path)
 
 
+def load_keys(path: Path = ROOT / "anahtarlar.env") -> None:
+    """anahtarlar.env içindeki AD=değer satırlarını ortama ekler; var olanı değiştirmez."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        name, sep, value = line.strip().partition("=")
+        value = value.strip().strip("\"'")
+        if sep and value and not name.startswith("#"):
+            os.environ.setdefault(name.strip(), value)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--hafif", action="store_true", help="MSK-LLaVA yüklenmez")
     ap.add_argument("--port", type=int, default=7860)
     args = ap.parse_args()
 
     ensure_weights()
-    os.environ["BONESCAN_MSK"] = "0" if args.hafif else "1"
+    load_keys()
+    os.environ["BONESCAN_LOCAL"] = "1"  # yalnız 127.0.0.1 dinlenir
     os.chdir(ROOT)
     sys.path.insert(0, str(ROOT))
-    if not args.hafif:
-        print("Üçüncü okuyucu açık. İlk açılışta yaklaşık 7,7 GB model indirilir.", flush=True)
+    import cloud_readers
+    names = cloud_readers.available()
+    print("Claude/GPT: " + (", ".join(names) + " hazır" if names else "kapalı (anahtarlar.env yok ya da boş)"), flush=True)
     print(f"Hazır olunca eklentideki API adresi: http://127.0.0.1:{args.port}", flush=True)
     import uvicorn
     uvicorn.run("api.main:app", host="127.0.0.1", port=args.port)

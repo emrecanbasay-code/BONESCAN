@@ -42,8 +42,8 @@
   <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="clf" type="checkbox" style="width:auto"> İkinci görüş (ConvNeXt) ve ısı haritası</label>
   <div class="hint">Grafinin genelinde kırık olasılığını veren ikinci bir model. YOLO kutularını silmez; iki model çeliştiğinde uyarı ekler. Isı haritası (Grad-CAM) modelin nereye baktığını gösterir. Bu model kırık derse ikinci yer gösterici (Faster R-CNN) de yeşil kutu çizer.</div>
 
-  <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="msk" type="checkbox" style="width:auto"> Üçüncü okuyucu (MSK-LLaVA) ve oylama</label>
-  <div class="hint">Yalnızca sunucuda açıksa çalışır. Üç modelin oyu gösterilir: 2-3 oy kırık şüphesi, 1 oy hekim baksın, 0 oy bulgu yok. Ekran kartı yoksa analiz 10-60 saniye uzar. Modelin lisansı ticari kullanıma izin vermez.</div>
+  <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="llm" type="checkbox" style="width:auto"> Claude ve GPT'ye de sor</label>
+  <div class="hint"><b>Açıkken seçilen görüntü Anthropic ve OpenAI sunucularına (yurt dışı) gönderilir</b> ve her analiz ücretlidir. Kurum onayı olmadan hasta grafisi göndermeyin. API anahtarları buraya değil, sunucudaki <code>anahtarlar.env</code> dosyasına yazılır.</div>
 
   <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="autoSelect" type="checkbox" style="width:auto"> Röntgen alanını otomatik seç</label>
   <div class="hint">Kısayola basınca röntgen bulunur ve seçili gösterilir. Enter ile onaylarsınız, yanlışsa fareyle yeniden çizersiniz.</div>
@@ -60,7 +60,7 @@
   <ul>
     <li>Kısayolu değiştirmek için: <code>chrome://extensions/shortcuts</code></li>
     <li>Hasta adı ve kimlik bilgilerinin gönderilmemesi için yalnızca röntgen alanını seçin.</li>
-    <li>Görüntüler sunucuda saklanmaz. Tanı amaçlı değildir.</li>
+    <li>Görüntüler BoneScan sunucusunda saklanmaz. Tanı amaçlı değildir.</li>
   </ul>
 </main>
 <script type="module" src="options.js"></script>
