@@ -18,6 +18,38 @@ PACS gibi tarayıcıda açılan görüntüleri tek tuşla analiz etmek için:
 
 Streamlit uygulaması (`app.py`) bu eklemelerden etkilenmez.
 
+### Kendi bilgisayarında çalıştırma (Google Cloud gerekmez)
+
+Windows'ta `yerel_baslat.bat` dosyasını çift tıklayın. İlk seferde sanal ortamı kurar ve
+modelleri indirir (toplam yaklaşık 10 GB); sonrakilerde doğrudan başlar. Eklenti ayarlarında
+**yerel adresi kullan** > **Kaydet**. Python 3.11 veya üstü gerekir.
+
+- Üç okuyucu için 16 GB bellek önerilir. Yetmezse `yerel_baslat.bat --hafif` yalnızca
+  YOLOv7 ve ConvNeXt'i açar.
+- Başka sistemlerde: `pip install torch torchvision -r requirements-api.txt -r requirements-msk.txt`
+  ve `python tools/yerel_sunucu.py`.
+
+## Üçüncü okuyucu: MSK-LLaVA ve oylama
+
+`vlm_reader.py`, [MSK-LLaVA](https://huggingface.co/ECOFRI/MSK-LLaVA) (arXiv 2611.39669) modelinin
+yazdığı rapordan yalnızca "kırık var / yok" oyunu alır. `BONESCAN_MSK=1` ile açılır, varsayılan
+kapalıdır; Cloud Run ayarındaki 4 GB bellek bu model için yetmez.
+
+| Oy | Eklentide | FracAtlas'taki kırık oranı |
+|---|---|---|
+| 2-3 | Kırık şüphesi | 45 filmin 42'si |
+| 1 | Hekim baksın | 19 filmin 6'sı |
+| 0 | Bulgu yok (kırığı dışlamaz) | 36 filmin 2'si |
+
+Ölçüm: ConvNeXt'in eğitiminde kullanılmayan FracAtlas test bölümünden rastgele 50 kırık ve 50 normal
+film (implantlı ve çoklu çekimler hariç), bu API'deki görüntü işleme adımlarıyla, YOLO eşiği 0,05,
+parçalı tarama kapalı. "En az iki oy" kuralı kırıkların 42/50'sini yakaladı, normallerin 47/50'sine
+kırık demedi. Sınırlar: kural aynı 100 filmde seçildi, YOLOv7'nin eğitim verisi bilinmiyor, kırık oranı
+gerçek hayattakinden yüksek ve FracAtlas etiketlerinde hatalar var (ör. IMG0000477). Küçük kırıkların
+bir kısmı üç okuyucudan da kaçıyor. Araştırma amaçlıdır; tanı için kullanılmaz.
+
+**Lisans:** MSK-LLaVA ağırlıkları CC BY-NC 4.0'dır, ticari kullanım yasaktır. Ağırlıklar bu depoda yoktur.
+
 
 ## Model karşılaştırması (FracAtlas)
 

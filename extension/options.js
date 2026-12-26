@@ -1,4 +1,4 @@
-import { DEFAULTS, getSettings, originPattern } from "./settings.js";
+import { DEFAULTS, LOCAL_URL, getSettings, originPattern } from "./settings.js";
 
 const CONF_OPTIONS = [0.05, 0.1, 0.15, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95];
 const $ = (id) => document.getElementById(id);
@@ -15,6 +15,7 @@ function readForm() {
     conf: parseFloat($("conf").value),
     tiles: $("tiles").checked,
     clf: $("clf").checked,
+    msk: $("msk").checked,
     autoSelect: $("autoSelect").checked,
     maskText: $("maskText").checked,
   };
@@ -39,9 +40,16 @@ async function init() {
   $("conf").value = String(s.conf ?? DEFAULTS.conf);
   $("tiles").checked = s.tiles ?? DEFAULTS.tiles;
   $("clf").checked = s.clf ?? DEFAULTS.clf;
+  $("msk").checked = s.msk ?? DEFAULTS.msk;
   $("autoSelect").checked = s.autoSelect ?? DEFAULTS.autoSelect;
   $("maskText").checked = s.maskText ?? DEFAULTS.maskText;
 }
+
+$("local").addEventListener("click", () => {
+  $("apiUrl").value = LOCAL_URL;
+  $("apiKey").value = "";
+  say("Yerel adres yazıldı. Kaydet'e basın.", true);
+});
 
 $("save").addEventListener("click", async () => {
   const s = readForm();
@@ -64,6 +72,8 @@ $("test").addEventListener("click", async () => {
     let text = j.model_loaded ? "Bağlantı başarılı, model hazır." : "Bağlantı başarılı, model yükleniyor.";
     if (j.classifier_loaded === false) text += " İkinci görüş bu sunucuda kapalı.";
     else if (j.classifier_loaded && !j.heatmap) text += " İkinci görüş hazır, ısı haritası kapalı.";
+    if (j.msk_loaded) text += " Üçüncü okuyucu (MSK-LLaVA) hazır.";
+    else if (j.msk_enabled) text += " Üçüncü okuyucu yüklenemedi; iki modelle çalışıyor.";
     say(text, true);
   } catch (_) {
     say("Sunucuya ulaşılamadı. Adresi ve ağ erişimini kontrol edin.", false);

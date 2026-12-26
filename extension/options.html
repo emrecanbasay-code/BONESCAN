@@ -13,6 +13,7 @@
     .hint { color: #6c757d; font-size: 12px; margin-top: 4px; }
     .row { display: flex; gap: 8px; margin-top: 22px; }
     button { background: #004a99; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; }
+    button.link { background: none; color: #004a99; padding: 0; font-size: 12px; text-decoration: underline; }
     button.sec { background: #e9ecef; color: #212529; }
     #msg { margin-top: 14px; font-size: 14px; min-height: 20px; }
     .ok { color: #2e7d32; } .bad { color: #c62828; }
@@ -26,7 +27,7 @@
 
   <label for="apiUrl">API adresi</label>
   <input id="apiUrl" type="url" placeholder="https://bonescan-api-xxxxxxxxxx.europe-west1.run.app">
-  <div class="hint">Cloud Run adresi (deploy özetinde yazar) ya da hastane içi sunucunun adresi.</div>
+  <div class="hint">Cloud Run adresi (deploy özetinde yazar) ya da hastane içi sunucunun adresi. BoneScan'i kendi bilgisayarınızda <code>yerel_baslat.bat</code> ile çalıştırıyorsanız: <button id="local" type="button" class="link">yerel adresi kullan</button></div>
 
   <label for="apiKey">API anahtarı</label>
   <input id="apiKey" type="password" placeholder="Sunucuda BONESCAN_API_KEY ayarlıysa girin">
@@ -40,6 +41,9 @@
 
   <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="clf" type="checkbox" style="width:auto"> İkinci görüş (ConvNeXt) ve ısı haritası</label>
   <div class="hint">Grafinin genelinde kırık olasılığını veren ikinci bir model. YOLO kutularını silmez; iki model çeliştiğinde uyarı ekler. Isı haritası (Grad-CAM) modelin nereye baktığını gösterir.</div>
+
+  <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="msk" type="checkbox" style="width:auto"> Üçüncü okuyucu (MSK-LLaVA) ve oylama</label>
+  <div class="hint">Yalnızca sunucuda açıksa çalışır. Üç modelin oyu gösterilir: 2-3 oy kırık şüphesi, 1 oy hekim baksın, 0 oy bulgu yok. Ekran kartı yoksa analiz 10-60 saniye uzar. Modelin lisansı ticari kullanıma izin vermez.</div>
 
   <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="autoSelect" type="checkbox" style="width:auto"> Röntgen alanını otomatik seç</label>
   <div class="hint">Kısayola basınca röntgen bulunur ve seçili gösterilir. Enter ile onaylarsınız, yanlışsa fareyle yeniden çizersiniz.</div>

@@ -76,6 +76,7 @@
         .caption { color: #6c757d; font-size: 11px; margin-top: 6px; }
         details { margin-top: 10px; font-size: 13px; }
         summary { cursor: pointer; font-weight: 600; }
+        table.votes { margin: 0 0 10px; } details p { margin: 8px 0 0; line-height: 1.4; }
         td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 11px; white-space: nowrap; }
         .meta { color: #6c757d; font-size: 13px; margin-bottom: 10px; }
         .result { width: 100%; border-radius: 8px; background: #111; display: block; }
@@ -259,28 +260,61 @@
     clf_fracture: ["Olası kırık", "Sınıflandırıcı kırık diyor ama YOLO yerini bulamadı. Görüntünün tamamını dikkatle inceleyin."],
     unsure: ["Belirsiz", "YOLO kutu bulmadı ve sınıflandırıcı emin değil. Görüntüyü dikkatle inceleyin."],
     agree_clear: ["Kırık saptanmadı", "İki model de kırık bulmadı."],
+    vote_suspect: ["Kırık şüphesi", ""],
+    vote_review: ["Hekim baksın", ""],
+    vote_clear: ["Kırık saptanmadı", ""],
   };
+
+  // Üç okuyucunun oyları (API: votes, msk)
+  function votesHtml(res, clf) {
+    const v = res.votes.votes;
+    const mark = (on) => (on ? `<b class="pos">Kırık</b>` : `<b class="neg">Yok</b>`);
+    const advice = res.votes.tile_only
+      ? "Üç okuyucu kırık görmedi, ama parçalı tarama bir alan işaretledi. Mavi kutuyu inceleyin."
+      : {
+      suspect: "En az iki okuyucu kırık diyor.",
+      review: "Okuyucular anlaşamadı: yalnızca biri kırık diyor. Görüntüyü dikkatle inceleyin.",
+      clear: "Üç okuyucu da kırık görmedi. Bu, kırığı dışlamaz; klinik şüphe varsa görüntüyü yeniden değerlendirin.",
+    }[res.votes.level];
+    const box = res.votes.tile_only ? "info" : { suspect: "warn", review: "info", clear: "note" }[res.votes.level];
+    return `
+      <div class="${box}"><b>${res.votes.count}/3 oy.</b> ${advice}</div>
+      <table class="votes"><tbody>
+        <tr><td>YOLOv7 (yeri gösterir)</td><td>${mark(v.yolo)}</td></tr>
+        <tr><td>ConvNeXt (olasılık %${Math.round(clf.probability * 100)})</td><td>${mark(v.convnext)}</td></tr>
+        <tr><td>MSK-LLaVA</td><td>${mark(v.msk)}</td></tr>
+      </tbody></table>
+      <details><summary>MSK-LLaVA raporu (İngilizce)</summary>
+        <p>${escapeHtml(res.msk.report)}</p>
+        <div class="caption">Yalnızca "kırık var / yok" oyu kullanılır. Rapordaki kemik adı, alçı, implant ve öykü bilgileri sık sık yanlıştır.</div>
+      </details>`;
+  }
 
   function renderResult(res) {
     const pct = (v) => (v * 100).toFixed(1) + "%";
     const clf = res.classifier || null;
     let code = res.status?.code || "yolo_only";
     if (code === "yolo_fracture" && clf?.verdict === "unsure") code = "yolo_fracture_unsure";
-    const flagged = ["agree_fracture", "yolo_fracture", "yolo_fracture_unsure", "clf_fracture"].includes(code)
+    const flagged = ["agree_fracture", "yolo_fracture", "yolo_fracture_unsure", "clf_fracture", "vote_suspect"].includes(code)
       || (code === "yolo_only" && res.count > 0);
     const [title, explanation] = STATUS_TR[code]
       || (res.count > 0 ? ["Kırık saptandı", ""] : ["Kırık saptanmadı", ""]);
-    const icon = flagged ? "🔴" : code === "unsure" ? "🟡" : "🟢";
-    const cls = flagged ? "pos" : code === "unsure" ? "unsure" : "neg";
+    const amber = code === "unsure" || code === "vote_review";
+    const icon = flagged ? "🔴" : amber ? "🟡" : "🟢";
+    const cls = flagged ? "pos" : amber ? "unsure" : "neg";
 
     let second = "";
-    if (clf) {
+    if (res.votes) {
+      second = votesHtml(res, clf);
+    } else if (clf) {
       const text = `<b>İkinci görüş (ConvNeXt):</b> kırık olasılığı <b>%${Math.round(clf.probability * 100)}</b>. ${explanation}`;
       const box = code === "clf_fracture" ? "warn" : ["yolo_fracture", "yolo_fracture_unsure", "unsure"].includes(code) ? "info" : "note";
       second = `<div class="${box}">${code === "clf_fracture" ? "⚠️ " : ""}${text}</div>`;
     } else if (res.classifier_error) {
       second = `<div class="note">İkinci görüş kullanılamadı: ${escapeHtml(res.classifier_error)}</div>`;
     }
+
+    if (!res.votes && res.msk_error) second += `<div class="note">Üçüncü okuyucu kullanılamadı: ${escapeHtml(res.msk_error)}</div>`;
 
     const anyTile = res.detections.some((d) => d.source && d.source !== "full");
     const where = (s) => (!s || s === "full" ? "tüm görüntü" : `yakın plan ${escapeHtml(s.slice(4))}`);

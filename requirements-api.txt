@@ -1,6 +1,7 @@
 # BoneScan analiz API'si (FastAPI) bağımlılıkları.
 # torch/torchvision CPU sürümleri Dockerfile içinde ayrıca kurulur.
-numpy<2.0.0
+numpy<2.0.0; python_version < "3.13"
+numpy>=2.1; python_version >= "3.13"
 opencv-python-headless
 Pillow
 PyYAML

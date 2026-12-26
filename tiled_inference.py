@@ -81,14 +81,24 @@ def _run(model, rgb: np.ndarray, offset=(0, 0), source="full") -> list:
     return out
 
 
-def detect(model, rgb: np.ndarray, tiles: bool = True) -> list:
-    """Tam görüntü + (isteğe bağlı) parçalı tarama, birleştirilmiş kutular."""
+def scan(model, rgb: np.ndarray, tiles: bool = True) -> tuple:
+    """detect() ile aynı; ayrıca yalnız tam görüntü taramasının kutu bulup bulmadığını verir.
+
+    Üç okuyuculu oylama tam görüntü taramasıyla ölçüldü. Parçalı tarama daha çok
+    yanlış alarm verdiği için oya katılmaz, yalnızca kutu ekler.
+    """
     dets = _run(model, rgb)
+    full_hit = bool(dets)
     if tiles:
         h, w = rgb.shape[:2]
         for i, (x0, y0, x1, y1) in enumerate(tile_grid(w, h)):
             dets += _run(model, rgb[y0:y1, x0:x1], (x0, y0), source=f"tile{i + 1}")
-    return merge(dets)
+    return merge(dets), full_hit
+
+
+def detect(model, rgb: np.ndarray, tiles: bool = True) -> list:
+    """Tam görüntü + (isteğe bağlı) parçalı tarama, birleştirilmiş kutular."""
+    return scan(model, rgb, tiles)[0]
 
 
 def draw(rgb: np.ndarray, dets: list) -> np.ndarray:

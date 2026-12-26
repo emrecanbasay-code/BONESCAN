@@ -1,2 +1,3 @@
 benchmark_out/
 weights/*.onnx
+.venv/
