@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "BoneScan - Ekrandan Kırık Analizi",
   "short_name": "BoneScan",
-  "version": "1.4.0",
+  "version": "1.7.0",
   "description": "Ekrandaki röntgen görüntüsünü tek tuşla yakalar, seçilen alanı BoneScan modeline gönderir ve sonucu gösterir.",
   "permissions": [
     "activeTab",
@@ -11,7 +11,9 @@
   ],
   "host_permissions": [
     "https://*.run.app/*",
-    "https://*.hf.space/*"
+    "https://*.hf.space/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
   ],
   "optional_host_permissions": [
     "https://*/*",

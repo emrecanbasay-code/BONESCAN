@@ -1,6 +1,6 @@
 import { getSettings, originPattern } from "./settings.js";
 
-const REQUEST_TIMEOUT_MS = 120000;
+const REQUEST_TIMEOUT_MS = 210000; // Claude ve GPT en çok ~190 sn bekletebilir
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === "install") {
@@ -39,7 +39,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 async function analyze(imageDataUrl) {
-  const { apiUrl, apiKey, conf, tiles, clf } = await getSettings();
+  const { apiUrl, apiKey, conf, tiles, clf, llm } = await getSettings();
   if (!apiUrl) throw new Error("API adresi ayarlanmamış. Eklenti ayarlarından girin.");
 
   const granted = await chrome.permissions.contains({ origins: [originPattern(apiUrl)] });
@@ -50,6 +50,7 @@ async function analyze(imageDataUrl) {
   form.append("conf", String(conf));
   form.append("tiles", tiles ? "true" : "false");
   form.append("clf", clf ? "true" : "false");
+  form.append("llm", llm ? "true" : "false");
 
   const headers = {};
   if (apiKey) headers["X-API-Key"] = apiKey;
@@ -61,6 +62,8 @@ async function analyze(imageDataUrl) {
     res = await fetch(`${apiUrl}/predict`, { method: "POST", body: form, headers, signal: controller.signal });
   } catch (err) {
     if (err.name === "AbortError") throw new Error("Sunucu zamanında yanıt vermedi. Tekrar deneyin.");
+    if (/^https?:\/\/(127\.0\.0\.1|localhost)/.test(apiUrl))
+      throw new Error("BoneScan bu bilgisayarda çalışmıyor. Proje klasöründeki yerel_baslat.bat dosyasını çalıştırın.");
     throw new Error("Sunucuya ulaşılamadı. İnternet/hastane ağı erişimini ve API adresini kontrol edin.");
   } finally {
     clearTimeout(timer);

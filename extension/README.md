@@ -14,6 +14,10 @@ Streamlit uygulamasındaki her şey eklentide de var:
   iki model çeliştiğinde uyarı verir (ör. "sınıflandırıcı kırık diyor ama YOLO yerini bulamadı").
 - **Isı haritası (Grad-CAM):** sonuç görüntüsünün üstündeki kutuyla açılıp kapanır, yeniden analiz yapmaz.
 - **Ayrıntılı sonuçlar:** her kutunun güveni, koordinatı ve hangi taramada bulunduğu.
+- **Claude ve GPT:** ayarlardan açılır, varsayılan kapalı. Açıkken görüntü bu şirketlere de gönderilir ve
+  bütün okuyucuların oyu gösterilir: 2 ve üstü kırık şüphesi, 1 hekim baksın, 0 bulgu yok.
+- **İkinci yer gösterici (yeşil kutu):** ConvNeXt kırık derse Faster R-CNN de yer gösterir. YOLO ile
+  aynı yeri mi, farklı bir yeri mi gösterdiği yazılır. Oylamaya katılmaz.
 - **Yüksek hassasiyetli (parçalı) tarama:** ayarlardan açılır, varsayılan kapalı. Analiz 4-6 kat uzar;
   yalnız parçalarda bulunan kutular mavi çizilir.
 
@@ -37,6 +41,13 @@ Açık gri röntgenin üstüne yazılmış yazıları her zaman yakalayamaz.
 2. **Paketlenmemiş öğe yükle** ile bu `extension/` klasörünü seçin.
 3. Açılan ayarlar sayfasına API adresini (Cloud Run deploy özetindeki `https://bonescan-api-....run.app` adresi)
    ve API anahtarını girip **Kaydet**, ardından **Bağlantıyı test et**'e basın.
+   BoneScan'i kendi bilgisayarınızda çalıştırıyorsanız **yerel adresi kullan**'a basıp kaydedin.
+
+## Google Cloud olmadan çalıştırma
+
+Proje klasöründeki `yerel_baslat.bat` dosyasını çift tıklayın ve siyah pencereyi açık bırakın.
+Eklentideki API adresi `http://127.0.0.1:7860` olur. Sunucu yalnızca bu bilgisayardan erişilir;
+Claude ve GPT açılmadıkça görüntüler bilgisayardan çıkmaz. Ayrıntılar ana README'de.
 
 ## Hastane bilgisayarlarına dağıtım
 
@@ -53,7 +64,7 @@ Hastane Chrome'unda geliştirici modu genelde kapalıdır. İki seçenek:
 
 - Yalnızca seçtiğiniz alan gönderilir. Köşe yazıları karartılır, ama hasta adı / TC görünen
   bölgeleri yine de seçime dahil etmemeye çalışın.
-- API görüntüleri diske yazmaz ve loglamaz; bağlantı HTTPS'tir.
+- API görüntüleri diske yazmaz ve loglamaz. Cloud Run bağlantısı HTTPS'tir; yerel çalıştırmada görüntü bilgisayardan çıkmaz. **Claude ve GPT'ye de sor** açıksa görüntü Anthropic ve OpenAI'a da gider.
 - Cloud Run sunucusu varsayılan olarak Belçika'dadır (europe-west1), yani yurt dışıdır.
   KVKK açısından kurum onayı alınması önerilir; aynı Docker imajı hastane içi bir sunucuda da çalışır.
 - Tanı amaçlı değildir.

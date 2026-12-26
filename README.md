@@ -18,6 +18,62 @@ PACS gibi tarayıcıda açılan görüntüleri tek tuşla analiz etmek için:
 
 Streamlit uygulaması (`app.py`) bu eklemelerden etkilenmez.
 
+### Kendi bilgisayarında çalıştırma (Google Cloud gerekmez)
+
+Windows'ta `yerel_baslat.bat` dosyasını çift tıklayın. İlk seferde sanal ortamı kurar ve modelleri
+indirir (yaklaşık 0,5 GB, ayrıca Python paketleri); sonrakilerde doğrudan başlar. Eklenti ayarlarında
+**yerel adresi kullan** > **Kaydet**. Python 3.11 veya üstü gerekir, ekran kartı gerekmez, sunucu
+yaklaşık 2,5 GB bellek kullanır.
+
+Başka sistemlerde: `pip install torch torchvision -r requirements-api.txt` ve `python tools/yerel_sunucu.py`.
+
+## İkinci yer gösterici: Faster R-CNN
+
+`locator.py`, [Fracture Check](https://huggingface.co/akinchanJain7/fracture-detection-model) projesinin
+dedektörünü kullanır (MIT lisansı, 173 MB, ilk açılışta iner ve özeti doğrulanır). ConvNeXt "kırık var"
+deyince yeşil kutu çizer. YOLOv7'nin kutularını silmez, oylamaya katılmaz. `BONESCAN_LOCATOR=0` kapatır.
+
+| FracAtlas filmleri | YOLOv7 doğru yer | YOLOv7 + Faster R-CNN | Normal filmde yeşil kutu |
+|---|---|---|---|
+| Faster R-CNN'in görmediği 150 film | 52/75 | 69/75 | 4/75 |
+| ConvNeXt'in de görmediği 78 film | 13/15 | 14/15 | 4/63 |
+
+İlk satırda ConvNeXt filmlerin çoğunu eğitimde görmüştü, yani sonuç iyimserdir. İkinci satır adil ama
+yalnızca 15 kırık içerir. İmplantlı filmler hariçtir; dedektör implantı kırık diye kutulayabilir ve
+çocuklarda büyüme plağında yanlış kutu verebilir.
+
+## Claude ve GPT okuyucuları ve oylama
+
+`cloud_readers.py` aynı grafiyi Claude'a ve GPT'ye, yerel modeller çalışırken aynı anda sorar. İkisi
+birbirinin ve yerel modellerin sonucunu görmez. YOLOv7 ve ConvNeXt ile birlikte oy verirler:
+2 ve üstü oy kırık şüphesi, 1 oy hekim baksın, 0 oy bulgu yok. "Emin değil" oy sayılmaz ama yeşil
+sonucu engeller. Yanıt gelmezse iki yerel modelle devam edilir.
+
+**Açmak için:** `anahtarlar.ornek.env` dosyasını `anahtarlar.env` adıyla kopyalayıp API anahtarlarını
+yazın, sunucuyu yeniden başlatın, eklentide **Claude ve GPT'ye de sor**'u açın. Varsayılan kapalıdır.
+
+- **Gizlilik:** Açıkken görüntü Anthropic ve OpenAI sunucularına, yurt dışına gider. Kurum onayı olmadan
+  hasta grafisi göndermeyin.
+- **Ücret:** Her analiz API hesabınızdan harcar; Claude ve ChatGPT abonelikleri bunu kapsamaz.
+- **İnternete açık sunucu:** `BONESCAN_API_KEY` ayarlanmadıkça bu okuyucular çalışmaz.
+- **Ayarlar:** `BONESCAN_CLAUDE_MODEL`, `BONESCAN_GPT_MODEL`, `BONESCAN_LLM_EFFORT` (low, medium, high).
+
+**Bu oylama henüz ölçülmedi.** Kendi anahtarınızla ölçmek için (ücretlidir, önce `--limit 10` deneyin):
+
+```bash
+python tools/olc_oylama.py --fracatlas ~/FracAtlas --limit 10
+```
+
+Karşılaştırma için iki yerel modelin aynı 100 filmdeki sonucu (50 kırık, 50 normal, FracAtlas):
+
+| Kural | Yakalanan kırık | Doğru normal |
+|---|---|---|
+| YOLOv7 ya da ConvNeXt kırık diyor | 45/50 | 41/50 |
+| İkisi de kırık diyor | 31/50 | 49/50 |
+
+YOLOv7'nin eğitim verisi bilinmiyor ve FracAtlas etiketlerinde hatalar var (ör. IMG0000477).
+Araştırma amaçlıdır; tanı için kullanılmaz.
+
 
 ## Model karşılaştırması (FracAtlas)
 

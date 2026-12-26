@@ -4,7 +4,8 @@ Streamlit uygulamasıyla aynı modelleri ve aynı akışı kullanan küçük bir
 YOLOv7 kırık tespiti (isteğe bağlı parçalı tarama), ConvNeXt ikinci görüş ve
 Grad-CAM ısı haritası. Chrome eklentisi ekrandan yakaladığı görüntüyü buraya gönderir.
 
-Gizlilik: Görüntüler yalnızca bellekte işlenir; diske yazılmaz, loglanmaz.
+Gizlilik: Görüntüler yalnızca bellekte işlenir; diske yazılmaz, loglanmaz. llm=true
+istenmedikçe bu sunucudan dışarı çıkmaz.
 
 Ortam değişkenleri:
   BONESCAN_API_KEY   Ayarlanırsa her istekte X-API-Key başlığı bu değerle eşleşmelidir.
@@ -12,6 +13,11 @@ Ortam değişkenleri:
   BONESCAN_IMG_SIZE  Model giriş boyutu (varsayılan: 2560, Streamlit uygulamasıyla aynı)
   BONESCAN_CLF_PATH  ConvNeXt ONNX dosyası (bkz. fracture_classifier.py). Yüklenemezse
                      ikinci görüş kapanır, YOLO sonuçları yine döner.
+  ANTHROPIC_API_KEY, OPENAI_API_KEY
+                     Ayarlanırsa ve istek llm=true derse Claude ve GPT de okur
+                     (bkz. cloud_readers.py). Görüntü bu şirketlere gönderilir.
+  BONESCAN_LOCATOR   0 ise ikinci yer gösterici (Faster R-CNN, locator.py) kapanır.
+                     Varsayılan açık.
 """
 
 import base64
@@ -36,6 +42,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)  # models/ ve utils/ göreli yollarla yükleniyor
 
+import cloud_readers  # noqa: E402
+import locator  # noqa: E402
 import tiled_inference  # noqa: E402
 from singleinference_yolov7 import SingleInference_YOLOV7  # noqa: E402
 
@@ -53,6 +61,8 @@ log = logging.getLogger("bonescan.api")
 _model = None
 _clf = None
 _clf_error = None
+_loc = None
+_loc_error = None
 _lock = threading.Lock()  # model nesnesi istek başına durum tutuyor, sırayla çalıştır
 
 
@@ -79,15 +89,30 @@ def get_classifier():
     return _clf
 
 
+def get_locator():
+    """Faster R-CNN ikinci yer gösterici; kapalıysa ya da yüklenemezse None."""
+    global _loc, _loc_error
+    if not locator.enabled():
+        return None
+    if _loc is None and _loc_error is None:
+        try:
+            _loc = locator.Locator()
+        except Exception as e:  # ikinci yer gösterici olmadan devam
+            _loc_error = str(e)
+            log.warning("İkinci yer gösterici kapalı: %s", e)
+    return _loc
+
+
 @asynccontextmanager
 async def lifespan(app):
     get_model()
     log.info("Model yüklendi: %s", WEIGHTS)
     get_classifier()
+    get_locator()
     yield
 
 
-app = FastAPI(title="BoneScan API", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="BoneScan API", version="1.4.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -109,7 +134,7 @@ def _encode(rgb: np.ndarray) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()
 
 
-def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True) -> dict:
+def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True, llm: bool = False) -> dict:
     """Streamlit uygulamasıyla aynı akış.
 
     Ekran yakalamaları genelde küçük olduğu için (ör. 281x416), uzun kenarı
@@ -117,10 +142,16 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True)
     model bunları zaten 640'a ölçekliyor.
     tiles: tam görüntüye ek olarak örtüşen parçalar da taranır (tiled_inference).
     clf: ConvNeXt ikinci görüş olasılığı ve Grad-CAM ısı haritası eklenir.
+    llm: Claude ve GPT de okur (anahtarı olanlar). En az biri yanıt verirse durum
+        oylamadan gelir; yoksa iki modelli akış değişmeden kullanılır.
+    ConvNeXt "kırık var" derse Faster R-CNN de yer gösterir. Oylamaya katılmaz.
     """
-    from fracture_classifier import combine, heatmap_overlay
+    from fracture_classifier import THRESHOLD, combine, heatmap_overlay
 
     orig_h, orig_w = rgb.shape[:2]
+    # ConvNeXt ve Faster R-CNN görüntüyü kendi boyutuna kendisi ölçekler. Önceden büyütülmüş
+    # görüntü verilince FracAtlas'ta yanlış alarmları arttı; onlara özgün görüntü gider.
+    original = np.ascontiguousarray(rgb)
     upscaled = False
     if max(orig_h, orig_w) < MIN_LONG_SIDE:
         s = MIN_LONG_SIDE / max(orig_h, orig_w)
@@ -129,34 +160,65 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True)
     rgb = np.ascontiguousarray(rgb)
     h, w = rgb.shape[:2]
 
-    clf_result, clf_error, clf_ms = None, None, 0
+    clf_result, clf_error = None, None
+    pending = cloud_readers.start(original) if llm else {}  # yerel modeller çalışırken beklesin
+    t_all = time.perf_counter()
+    second, loc_error = [], None
     with _lock:
         model = get_model()
         model.conf_thres = conf
-        t0 = time.perf_counter()
-        dets = tiled_inference.detect(model, rgb, tiles=tiles)
-        elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        dets, full_hit = tiled_inference.scan(model, rgb, tiles=tiles)
         if clf:
             classifier = get_classifier()
             if classifier is None:
                 clf_error = _clf_error or "Sınıflandırıcı yüklenemedi"
             else:
-                t1 = time.perf_counter()
                 try:
-                    clf_result = classifier.predict(rgb)
+                    clf_result = classifier.predict(original)
                 except Exception as e:
                     clf_error = str(e)
-                clf_ms = int((time.perf_counter() - t1) * 1000)
+        if clf_result and clf_result["probability"] >= THRESHOLD:
+            finder = get_locator()
+            if finder is not None:
+                try:
+                    second = locator.select(finder.predict(original))
+                    # Özgün pikselden, analiz edilen (gerekirse büyütülmüş) görüntü pikseline
+                    for d in second:
+                        d["box"] = [v * k for v, k in zip(d["box"], (w / orig_w, h / orig_h) * 2)]
+                    locator.confirm(second, dets)
+                except Exception as e:
+                    second, loc_error = [], str(e)
+            else:
+                loc_error = _loc_error  # kapalıysa None: hata değil
 
-    annotated = tiled_inference.draw(rgb, dets)
+    readers = {name: f.result() for name, f in pending.items()}
+    for name, rd in readers.items():
+        if rd["box"]:
+            rd["box"] = [int(round(v * k)) for v, k in zip(rd["box"], (w / orig_w, h / orig_h) * 2)]
+
+    annotated = tiled_inference.draw(rgb, dets, second, readers)
     heatmap = None
     cam = clf_result.get("cam") if clf_result else None
     if cam is not None:
-        heatmap = _encode(tiled_inference.draw(heatmap_overlay(rgb, cam), dets))
+        heatmap = _encode(tiled_inference.draw(heatmap_overlay(rgb, cam), dets, second, readers))
 
     code, title, explanation = combine(len(dets), clf_result)
+    votes = None
+    if clf_result and readers:
+        votes = cloud_readers.vote(full_hit, clf_result["probability"] >= THRESHOLD, readers)
+    if votes:
+        code, title, explanation = {
+            "suspect": ("vote_suspect", "Fracture Suspected", "At least two readers flag a fracture."),
+            "review": ("vote_review", "Needs Review", "The readers disagree or are unsure."),
+            "clear": ("vote_clear", "No Fracture Detected", "No reader flags a fracture."),
+        }[votes["level"]]
+        # Hiçbir okuyucu kırık demedi ama parçalı tarama kutu buldu: kutuyu yeşil sonucun altında gizleme.
+        votes["tile_only"] = bool(dets) and votes["level"] == "clear"
+        if votes["tile_only"]:
+            code, title, explanation = ("vote_review", "Needs Review",
+                                        "No reader flags a fracture, but the tiled scan marked an area.")
     confs = [d["confidence"] for d in dets]
-    for d in dets:
+    for d in dets + second:
         d["box"] = [int(round(v)) for v in d["box"]]
     return {
         "count": len(dets),
@@ -169,6 +231,10 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True)
             "verdict": clf_result["verdict"],
         },
         "classifier_error": clf_error,
+        "votes": votes,  # {"count", "total", "level", "votes": {ad: bool}} ya da None
+        "readers": readers,  # {"claude" | "gpt": {"fracture", "place", "note", "box", "error", ...}}
+        "second_boxes": second,  # Faster R-CNN: [{"confidence", "box", "confirms_yolo"}]
+        "locator_error": loc_error,
         "width": orig_w,
         "height": orig_h,
         "analyzed_width": w,
@@ -177,7 +243,7 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True)
         "low_resolution": max(orig_h, orig_w) < LOW_RES_WARN,
         "tiles": tiles,
         "conf_threshold": conf,
-        "inference_ms": elapsed_ms + clf_ms,
+        "inference_ms": int((time.perf_counter() - t_all) * 1000),
         "annotated_image": _encode(annotated),
         "heatmap_image": heatmap,
     }
@@ -192,7 +258,10 @@ def root():
 def health(x_api_key: str | None = Header(default=None)):
     check_key(x_api_key)
     return {"status": "ok", "model_loaded": _model is not None, "auth": bool(API_KEY),
-            "classifier_loaded": _clf is not None, "heatmap": bool(_clf is not None and _clf.has_cam)}
+            "classifier_loaded": _clf is not None, "heatmap": bool(_clf is not None and _clf.has_cam),
+            "locator_loaded": _loc is not None,
+            "readers": cloud_readers.available(),
+            "readers_blocked": bool(cloud_readers.configured()) and not cloud_readers.allowed()}
 
 
 @app.post("/predict")
@@ -201,6 +270,7 @@ def predict(
     conf: float = Form(DEFAULT_CONF),
     tiles: bool = Form(False),
     clf: bool = Form(True),
+    llm: bool = Form(False),
     x_api_key: str | None = Header(default=None),
 ):
     check_key(x_api_key)
@@ -222,4 +292,4 @@ def predict(
     if min(img.size) < 32:
         raise HTTPException(status_code=422, detail="Seçilen alan çok küçük")
 
-    return analyze(np.array(img), conf, tiles=tiles, clf=clf)
+    return analyze(np.array(img), conf, tiles=tiles, clf=clf, llm=llm)

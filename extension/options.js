@@ -1,4 +1,4 @@
-import { DEFAULTS, getSettings, originPattern } from "./settings.js";
+import { DEFAULTS, LOCAL_URL, getSettings, originPattern } from "./settings.js";
 
 const CONF_OPTIONS = [0.05, 0.1, 0.15, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95];
 const $ = (id) => document.getElementById(id);
@@ -15,6 +15,7 @@ function readForm() {
     conf: parseFloat($("conf").value),
     tiles: $("tiles").checked,
     clf: $("clf").checked,
+    llm: $("llm").checked,
     autoSelect: $("autoSelect").checked,
     maskText: $("maskText").checked,
   };
@@ -39,9 +40,16 @@ async function init() {
   $("conf").value = String(s.conf ?? DEFAULTS.conf);
   $("tiles").checked = s.tiles ?? DEFAULTS.tiles;
   $("clf").checked = s.clf ?? DEFAULTS.clf;
+  $("llm").checked = s.llm ?? DEFAULTS.llm;
   $("autoSelect").checked = s.autoSelect ?? DEFAULTS.autoSelect;
   $("maskText").checked = s.maskText ?? DEFAULTS.maskText;
 }
+
+$("local").addEventListener("click", () => {
+  $("apiUrl").value = LOCAL_URL;
+  $("apiKey").value = "";
+  say("Yerel adres yazıldı. Kaydet'e basın.", true);
+});
 
 $("save").addEventListener("click", async () => {
   const s = readForm();
@@ -64,6 +72,11 @@ $("test").addEventListener("click", async () => {
     let text = j.model_loaded ? "Bağlantı başarılı, model hazır." : "Bağlantı başarılı, model yükleniyor.";
     if (j.classifier_loaded === false) text += " İkinci görüş bu sunucuda kapalı.";
     else if (j.classifier_loaded && !j.heatmap) text += " İkinci görüş hazır, ısı haritası kapalı.";
+    if (j.locator_loaded) text += " İkinci yer gösterici (Faster R-CNN) hazır.";
+    const names = { claude: "Claude", gpt: "GPT" };
+    if (j.readers?.length) text += ` Dış okuyucular: ${j.readers.map((n) => names[n]).join(", ")}.`;
+    else if (s.llm && j.readers_blocked) text += " Claude/GPT kapalı: sunucuda BONESCAN_API_KEY ayarlanmalı.";
+    else if (s.llm) text += " Claude/GPT kapalı: sunucuda API anahtarı yok.";
     say(text, true);
   } catch (_) {
     say("Sunucuya ulaşılamadı. Adresi ve ağ erişimini kontrol edin.", false);
