@@ -4,7 +4,7 @@ Windows'ta yerel_baslat.bat bunu çağırır. Yalnızca 127.0.0.1'i dinler: ağd
 bilgisayarlar erişemez, görüntüler bilgisayardan çıkmaz.
 
     python tools/yerel_sunucu.py            # üç okuyucu (yaklaşık 8 GB boş bellek önerilir)
-    python tools/yerel_sunucu.py --hafif    # yalnız YOLOv7 + ConvNeXt
+    python tools/yerel_sunucu.py --hafif    # MSK-LLaVA olmadan
 """
 
 from __future__ import annotations

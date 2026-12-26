@@ -14,6 +14,8 @@ Ortam değişkenleri:
                      ikinci görüş kapanır, YOLO sonuçları yine döner.
   BONESCAN_MSK       1 ise MSK-LLaVA üçüncü okuyucu yüklenir (yaklaşık 5 GB ek bellek,
                      bkz. vlm_reader.py). Varsayılan kapalı.
+  BONESCAN_LOCATOR   0 ise ikinci yer gösterici (Faster R-CNN, locator.py) kapanır.
+                     Varsayılan açık.
 """
 
 import base64
@@ -38,6 +40,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)  # models/ ve utils/ göreli yollarla yükleniyor
 
+import locator  # noqa: E402
 import tiled_inference  # noqa: E402
 import vlm_reader  # noqa: E402
 from singleinference_yolov7 import SingleInference_YOLOV7  # noqa: E402
@@ -58,6 +61,8 @@ _clf = None
 _clf_error = None
 _msk = None
 _msk_error = None
+_loc = None
+_loc_error = None
 _lock = threading.Lock()  # model nesnesi istek başına durum tutuyor, sırayla çalıştır
 
 
@@ -98,16 +103,31 @@ def get_msk():
     return _msk
 
 
+def get_locator():
+    """Faster R-CNN ikinci yer gösterici; kapalıysa ya da yüklenemezse None."""
+    global _loc, _loc_error
+    if not locator.enabled():
+        return None
+    if _loc is None and _loc_error is None:
+        try:
+            _loc = locator.Locator()
+        except Exception as e:  # ikinci yer gösterici olmadan devam
+            _loc_error = str(e)
+            log.warning("İkinci yer gösterici kapalı: %s", e)
+    return _loc
+
+
 @asynccontextmanager
 async def lifespan(app):
     get_model()
     log.info("Model yüklendi: %s", WEIGHTS)
     get_classifier()
+    get_locator()
     get_msk()
     yield
 
 
-app = FastAPI(title="BoneScan API", version="1.2.0", lifespan=lifespan)
+app = FastAPI(title="BoneScan API", version="1.3.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -139,6 +159,7 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
     clf: ConvNeXt ikinci görüş olasılığı ve Grad-CAM ısı haritası eklenir.
     msk: MSK-LLaVA açıksa üçüncü okuyucu olarak oy verir. Üç oy da varsa durum
         oylamadan gelir; eksikse eski iki modelli akış değişmeden kullanılır.
+    ConvNeXt "kırık var" derse Faster R-CNN de yer gösterir. Oylamaya katılmaz.
     """
     from fracture_classifier import THRESHOLD, combine, heatmap_overlay
 
@@ -156,6 +177,7 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
 
     clf_result, clf_error, clf_ms = None, None, 0
     msk_result, msk_error, msk_ms = None, None, 0
+    second, loc_error, loc_ms = [], None, 0
     with _lock:
         model = get_model()
         model.conf_thres = conf
@@ -173,6 +195,21 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
                 except Exception as e:
                     clf_error = str(e)
                 clf_ms = int((time.perf_counter() - t1) * 1000)
+        if clf_result and clf_result["probability"] >= THRESHOLD:
+            finder = get_locator()
+            if finder is not None:
+                t3 = time.perf_counter()
+                try:
+                    second = locator.select(finder.predict(original))
+                    # Özgün pikselden, analiz edilen (gerekirse büyütülmüş) görüntü pikseline
+                    for d in second:
+                        d["box"] = [v * k for v, k in zip(d["box"], (w / orig_w, h / orig_h) * 2)]
+                    locator.confirm(second, dets)
+                except Exception as e:
+                    second, loc_error = [], str(e)
+                loc_ms = int((time.perf_counter() - t3) * 1000)
+            else:
+                loc_error = _loc_error  # kapalıysa None: hata değil
         if msk:
             reader = get_msk()
             if reader is None:
@@ -185,11 +222,11 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
                     msk_error = str(e)
                 msk_ms = int((time.perf_counter() - t2) * 1000)
 
-    annotated = tiled_inference.draw(rgb, dets)
+    annotated = tiled_inference.draw(rgb, dets, second)
     heatmap = None
     cam = clf_result.get("cam") if clf_result else None
     if cam is not None:
-        heatmap = _encode(tiled_inference.draw(heatmap_overlay(rgb, cam), dets))
+        heatmap = _encode(tiled_inference.draw(heatmap_overlay(rgb, cam), dets, second))
 
     code, title, explanation = combine(len(dets), clf_result)
     votes = None
@@ -206,7 +243,7 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
             code, title, explanation = ("vote_review", "Needs Review",
                                         "No reader flags a fracture, but the tiled scan marked an area.")
     confs = [d["confidence"] for d in dets]
-    for d in dets:
+    for d in dets + second:
         d["box"] = [int(round(v)) for v in d["box"]]
     return {
         "count": len(dets),
@@ -222,6 +259,8 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
         "votes": votes,  # {"count", "level", "votes": {"yolo", "convnext", "msk"}} ya da None
         "msk": msk_result,  # {"fracture", "report"} ya da None
         "msk_error": msk_error,
+        "second_boxes": second,  # Faster R-CNN: [{"confidence", "box", "confirms_yolo"}]
+        "locator_error": loc_error,
         "width": orig_w,
         "height": orig_h,
         "analyzed_width": w,
@@ -230,7 +269,7 @@ def analyze(rgb: np.ndarray, conf: float, tiles: bool = False, clf: bool = True,
         "low_resolution": max(orig_h, orig_w) < LOW_RES_WARN,
         "tiles": tiles,
         "conf_threshold": conf,
-        "inference_ms": elapsed_ms + clf_ms + msk_ms,
+        "inference_ms": elapsed_ms + clf_ms + msk_ms + loc_ms,
         "annotated_image": _encode(annotated),
         "heatmap_image": heatmap,
     }
@@ -246,7 +285,8 @@ def health(x_api_key: str | None = Header(default=None)):
     check_key(x_api_key)
     return {"status": "ok", "model_loaded": _model is not None, "auth": bool(API_KEY),
             "classifier_loaded": _clf is not None, "heatmap": bool(_clf is not None and _clf.has_cam),
-            "msk_enabled": vlm_reader.enabled(), "msk_loaded": _msk is not None}
+            "msk_enabled": vlm_reader.enabled(), "msk_loaded": _msk is not None,
+            "locator_loaded": _loc is not None}
 
 
 @app.post("/predict")

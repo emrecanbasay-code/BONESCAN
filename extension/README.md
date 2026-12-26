@@ -16,6 +16,8 @@ Streamlit uygulamasındaki her şey eklentide de var:
 - **Ayrıntılı sonuçlar:** her kutunun güveni, koordinatı ve hangi taramada bulunduğu.
 - **Oylama (üç okuyucu):** sunucuda MSK-LLaVA açıksa üç modelin oyu gösterilir. 2-3 oy
   kırık şüphesi, 1 oy hekim baksın, 0 oy bulgu yok. Kapalıysa yukarıdaki iki modelli akış sürer.
+- **İkinci yer gösterici (yeşil kutu):** ConvNeXt kırık derse Faster R-CNN de yer gösterir. YOLO ile
+  aynı yeri mi, farklı bir yeri mi gösterdiği yazılır. Oylamaya katılmaz.
 - **Yüksek hassasiyetli (parçalı) tarama:** ayarlardan açılır, varsayılan kapalı. Analiz 4-6 kat uzar;
   yalnız parçalarda bulunan kutular mavi çizilir.
 

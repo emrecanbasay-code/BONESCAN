@@ -72,6 +72,7 @@ $("test").addEventListener("click", async () => {
     let text = j.model_loaded ? "Bağlantı başarılı, model hazır." : "Bağlantı başarılı, model yükleniyor.";
     if (j.classifier_loaded === false) text += " İkinci görüş bu sunucuda kapalı.";
     else if (j.classifier_loaded && !j.heatmap) text += " İkinci görüş hazır, ısı haritası kapalı.";
+    if (j.locator_loaded) text += " İkinci yer gösterici (Faster R-CNN) hazır.";
     if (j.msk_loaded) text += " Üçüncü okuyucu (MSK-LLaVA) hazır.";
     else if (j.msk_enabled) text += " Üçüncü okuyucu yüklenemedi; iki modelle çalışıyor.";
     say(text, true);

@@ -24,10 +24,25 @@ Windows'ta `yerel_baslat.bat` dosyasını çift tıklayın. İlk seferde sanal o
 modelleri indirir (toplam yaklaşık 10 GB); sonrakilerde doğrudan başlar. Eklenti ayarlarında
 **yerel adresi kullan** > **Kaydet**. Python 3.11 veya üstü gerekir.
 
-- Üç okuyucu için 16 GB bellek önerilir. Yetmezse `yerel_baslat.bat --hafif` yalnızca
-  YOLOv7 ve ConvNeXt'i açar.
+- Üç okuyucu için 16 GB bellek önerilir. Yetmezse `yerel_baslat.bat --hafif` MSK-LLaVA'yı
+  kapatır; YOLOv7, ConvNeXt ve Faster R-CNN çalışır.
 - Başka sistemlerde: `pip install torch torchvision -r requirements-api.txt -r requirements-msk.txt`
   ve `python tools/yerel_sunucu.py`.
+
+## İkinci yer gösterici: Faster R-CNN
+
+`locator.py`, [Fracture Check](https://huggingface.co/akinchanJain7/fracture-detection-model) projesinin
+dedektörünü kullanır (MIT lisansı, 173 MB, ilk açılışta iner ve özeti doğrulanır). ConvNeXt "kırık var"
+deyince yeşil kutu çizer. YOLOv7'nin kutularını silmez, oylamaya katılmaz. `BONESCAN_LOCATOR=0` kapatır.
+
+| FracAtlas filmleri | YOLOv7 doğru yer | YOLOv7 + Faster R-CNN | Normal filmde yeşil kutu |
+|---|---|---|---|
+| Faster R-CNN'in görmediği 150 film | 52/75 | 69/75 | 4/75 |
+| ConvNeXt'in de görmediği 78 film | 13/15 | 14/15 | 4/63 |
+
+İlk satırda ConvNeXt filmlerin çoğunu eğitimde görmüştü, yani sonuç iyimserdir. İkinci satır adil ama
+yalnızca 15 kırık içerir. İmplantlı filmler hariçtir; dedektör implantı kırık diye kutulayabilir ve
+çocuklarda büyüme plağında yanlış kutu verebilir.
 
 ## Üçüncü okuyucu: MSK-LLaVA ve oylama
 

@@ -101,7 +101,8 @@ def detect(model, rgb: np.ndarray, tiles: bool = True) -> list:
     return scan(model, rgb, tiles)[0]
 
 
-def draw(rgb: np.ndarray, dets: list) -> np.ndarray:
+def draw(rgb: np.ndarray, dets: list, second: list = ()) -> np.ndarray:
+    """dets: YOLO kutuları. second: ikinci yer göstericinin kutuları (yeşil)."""
     img = rgb.copy()
     thick = max(2, round(max(img.shape[:2]) / 500))
     font = max(0.5, max(img.shape[:2]) / 1300)
@@ -111,4 +112,13 @@ def draw(rgb: np.ndarray, dets: list) -> np.ndarray:
         cv2.rectangle(img, (x0, y0), (x1, y1), color, thick)
         cv2.putText(img, f'{d["label"]} {d["confidence"]:.2f}', (x0, max(14, y0 - 4)),
                     cv2.FONT_HERSHEY_SIMPLEX, font, (255, 255, 255), max(1, thick - 1))
+    for d in second:
+        x0, y0, x1, y1 = [int(round(v)) for v in d["box"]]
+        cv2.rectangle(img, (x0, y0), (x1, y1), (60, 220, 90), thick)
+        # Yazı alta: aynı yeri gösteren YOLO kutusunun yazısıyla üst üste binmesin.
+        y = y1 + int(34 * font) + thick
+        if y > img.shape[0] - 2:
+            y = max(14, y1 - 6)
+        cv2.putText(img, f'R-CNN {d["confidence"]:.2f}', (x0, y),
+                    cv2.FONT_HERSHEY_SIMPLEX, font, (60, 220, 90), max(1, thick - 1))
     return img

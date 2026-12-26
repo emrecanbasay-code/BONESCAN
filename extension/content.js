@@ -76,7 +76,7 @@
         .caption { color: #6c757d; font-size: 11px; margin-top: 6px; }
         details { margin-top: 10px; font-size: 13px; }
         summary { cursor: pointer; font-weight: 600; }
-        table.votes { margin: 0 0 10px; } details p { margin: 8px 0 0; line-height: 1.4; }
+        table.votes { margin: 0 0 10px; } details + .note, details + .info { margin-top: 10px; } details p { margin: 8px 0 0; line-height: 1.4; }
         td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 11px; white-space: nowrap; }
         .meta { color: #6c757d; font-size: 13px; margin-bottom: 10px; }
         .result { width: 100%; border-radius: 8px; background: #111; display: block; }
@@ -290,6 +290,21 @@
       </details>`;
   }
 
+  // İkinci yer gösterici (API: second_boxes). Oylamaya katılmaz.
+  function secondBoxesHtml(res) {
+    const boxes = res.second_boxes || [];
+    if (!boxes.length) {
+      return res.locator_error ? `<div class="note">İkinci yer gösterici kullanılamadı: ${escapeHtml(res.locator_error)}</div>` : "";
+    }
+    const best = Math.round(boxes[0].confidence * 100);
+    const text = boxes[0].confirms_yolo
+      ? `YOLO ile aynı yeri gösteriyor (güven %${best}).`
+      : res.count
+        ? `YOLO'dan farklı bir yer gösteriyor (güven %${best}). İki alanı da inceleyin.`
+        : `YOLO yer bulamadı; bu model bir alan gösteriyor (güven %${best}).`;
+    return `<div class="${boxes[0].confirms_yolo ? "note" : "info"}"><b>İkinci yer gösterici (yeşil kutu):</b> ${text}</div>`;
+  }
+
   function renderResult(res) {
     const pct = (v) => (v * 100).toFixed(1) + "%";
     const clf = res.classifier || null;
@@ -316,6 +331,8 @@
 
     if (!res.votes && res.msk_error) second += `<div class="note">Üçüncü okuyucu kullanılamadı: ${escapeHtml(res.msk_error)}</div>`;
 
+    second += secondBoxesHtml(res);
+
     const anyTile = res.detections.some((d) => d.source && d.source !== "full");
     const where = (s) => (!s || s === "full" ? "tüm görüntü" : `yakın plan ${escapeHtml(s.slice(4))}`);
     const rows = res.detections.map((d, i) =>
@@ -325,7 +342,7 @@
     showPanel(`
       <p class="status ${cls}">${icon} ${title}</p>
       <div class="metrics">
-        <div><span>Kırık sayısı</span><b>${res.count}</b></div>
+        <div><span>YOLO kutusu</span><b>${res.count}</b></div>
         <div><span>Ort. güven</span><b>${res.count ? pct(res.avg_confidence ?? res.max_confidence) : "–"}</b></div>
         <div><span>En yüksek güven</span><b>${res.count ? pct(res.max_confidence) : "–"}</b></div>
       </div>

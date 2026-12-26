@@ -1,3 +1,4 @@
 benchmark_out/
 weights/*.onnx
+weights/fracture_check_frcnn.pt
 .venv/
