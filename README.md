@@ -27,6 +27,20 @@ yaklaşık 2,5 GB bellek kullanır.
 
 Başka sistemlerde: `pip install torch torchvision -r requirements-api.txt` ve `python tools/yerel_sunucu.py`.
 
+### Evdeki bilgisayara dışarıdan bağlanma (ngrok)
+
+`yerel_baslat.bat --internet`, sunucuya ngrok ile sabit bir HTTPS adresi verir. Modemde port açmak ya da
+IP adresi vermek gerekmez.
+
+1. [ngrok](https://ngrok.com) hesabı açın (ücretsiz) ve [Windows uygulamasını](https://ngrok.com/download/windows) kurun.
+2. `yerel_baslat.bat --internet` çalıştırın. İlk seferde ngrok anahtarını (authtoken) sorar.
+3. Pencerede yazan adresi ve şifreyi eklenti ayarlarına girin. Şifre `sifre.txt` dosyasında kalır;
+   değiştirmek için dosyayı silip yeniden başlatın.
+
+Tünel şifresiz açılmaz. Bilgisayar açık kalmalıdır. Ücretsiz planda ayda 1 GB veri ve 20.000 istek
+[sınırı](https://ngrok.com/docs/pricing-limits/free-plan-limits) var. Görüntüler ngrok sunucularından geçer;
+kurum onayı olmadan hasta grafisi göndermeyin.
+
 ## İkinci yer gösterici: Faster R-CNN
 
 `locator.py`, [Fracture Check](https://huggingface.co/akinchanJain7/fracture-detection-model) projesinin

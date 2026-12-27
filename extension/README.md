@@ -47,6 +47,12 @@ Proje klasöründeki `yerel_baslat.bat` dosyasını çift tıklayın ve siyah pe
 Eklentideki API adresi `http://127.0.0.1:7860` olur. Sunucu yalnızca bu bilgisayardan erişilir;
 görüntüler bilgisayardan çıkmaz. Ayrıntılar ana README'de.
 
+## Evdeki bilgisayara dışarıdan bağlanma
+
+Evde `yerel_baslat.bat --internet` çalışırken pencerede yazan `https://...ngrok...` adresini **API adresi**,
+şifreyi **API anahtarı** kutusuna yazın. Bilgisayar ve pencere açık kalmalı. Görüntü ngrok üzerinden
+evdeki bilgisayara gider; kurum onayı olmadan hasta grafisi göndermeyin. Ayrıntılar ana README'de.
+
 ## Hastane bilgisayarlarına dağıtım
 
 Hastane Chrome'unda geliştirici modu genelde kapalıdır. İki seçenek:
@@ -62,7 +68,7 @@ Hastane Chrome'unda geliştirici modu genelde kapalıdır. İki seçenek:
 
 - Yalnızca seçtiğiniz alan gönderilir. Köşe yazıları karartılır, ama hasta adı / TC görünen
   bölgeleri yine de seçime dahil etmemeye çalışın.
-- API görüntüleri diske yazmaz ve loglamaz. Cloud Run bağlantısı HTTPS'tir; yerel çalıştırmada görüntü bilgisayardan çıkmaz.
+- API görüntüleri diske yazmaz ve loglamaz. Cloud Run bağlantısı HTTPS'tir; yerel çalıştırmada görüntü bilgisayardan çıkmaz. `--internet` ile görüntü ngrok üzerinden geçer.
 - Cloud Run sunucusu varsayılan olarak Belçika'dadır (europe-west1), yani yurt dışıdır.
   KVKK açısından kurum onayı alınması önerilir; aynı Docker imajı hastane içi bir sunucuda da çalışır.
 - Tanı amaçlı değildir.

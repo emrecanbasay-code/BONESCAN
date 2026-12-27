@@ -4,6 +4,7 @@ Windows'ta yerel_baslat.bat bunu çağırır. Yalnızca 127.0.0.1'i dinler: ağd
 bilgisayarlar erişemez. Görüntüler bilgisayardan çıkmaz.
 
     python tools/yerel_sunucu.py
+    python tools/yerel_sunucu.py --internet   (dışarıdan erişim, tools/tunel.py)
 """
 
 from __future__ import annotations
@@ -41,14 +42,36 @@ def ensure_weights(path: Path = WEIGHTS) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=7860)
+    ap.add_argument("--internet", action="store_true", help="ngrok ile dışarıdan, şifreli erişim")
     args = ap.parse_args()
 
     ensure_weights()
     os.chdir(ROOT)
     sys.path.insert(0, str(ROOT))
-    print(f"Hazır olunca eklentideki API adresi: http://127.0.0.1:{args.port}", flush=True)
     import uvicorn
-    uvicorn.run("api.main:app", host="127.0.0.1", port=args.port)
+    if not args.internet:
+        print(f"Hazır olunca eklentideki API adresi: http://127.0.0.1:{args.port}", flush=True)
+        uvicorn.run("api.main:app", host="127.0.0.1", port=args.port)
+        return
+
+    import tunel
+    tunel.require_free_port(args.port)  # ngrok başka bir programı internete açmasın
+    password = tunel.load_password()
+    os.environ["BONESCAN_API_KEY"] = password  # api.main içe aktarılmadan önce
+    process, address = tunel.start(args.port)
+    try:
+        tunel.keep_awake()
+        print(f"""
+  Eklenti ayarlarına bunları yazın:
+    API adresi   : {address}
+    API anahtarı : {password}
+
+  Bu ikisini bilen herkes sunucunuzu kullanabilir; paylaşmayın.
+  Bilgisayar açık, bu pencere de açık kalmalı. Modeller yüklenirken bekleyin.
+""", flush=True)
+        uvicorn.run("api.main:app", host="127.0.0.1", port=args.port)
+    finally:
+        tunel.stop(process)
 
 
 if __name__ == "__main__":

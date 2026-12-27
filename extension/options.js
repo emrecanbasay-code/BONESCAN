@@ -1,4 +1,4 @@
-import { DEFAULTS, LOCAL_URL, getSettings, originPattern } from "./settings.js";
+import { DEFAULTS, LOCAL_URL, apiHeaders, getSettings, originPattern, tunnelError } from "./settings.js";
 
 const CONF_OPTIONS = [0.05, 0.1, 0.15, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95];
 const $ = (id) => document.getElementById(id);
@@ -63,7 +63,8 @@ $("test").addEventListener("click", async () => {
   if (!(await ensurePermission(s.apiUrl))) return say("Bu adrese erişim izni verilmedi.", false);
   say("Test ediliyor…", true);
   try {
-    const res = await fetch(`${s.apiUrl}/health`, { headers: s.apiKey ? { "X-API-Key": s.apiKey } : {} });
+    const res = await fetch(`${s.apiUrl}/health`, { headers: apiHeaders(s.apiUrl, s.apiKey) });
+    if (tunnelError(res)) return say(tunnelError(res), false);
     if (res.status === 401) return say("Sunucuya ulaşıldı ama API anahtarı hatalı.", false);
     if (!res.ok) return say(`Sunucu yanıtı: ${res.status}. Sunucu uyanıyor olabilir, biraz sonra tekrar deneyin.`, false);
     const j = await res.json();
