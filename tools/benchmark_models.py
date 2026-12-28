@@ -20,7 +20,14 @@ Kullanım:
       --model ju_yolov8=ultralytics:/yol/ju_yolov8_best.pt \
       --model yolov10s=ultralytics:/yol/yolov10s.pt \
       --model jev=jev:jev-1.14.0 \
-      [--limit 400] [--imgsz 640] [--out benchmark_out]
+      [--limit 400] [--imgsz 640] [--out benchmark_out] [--split test|val|train|all]
+
+FracAtlas ile EĞİTİLMİŞ bir modeli (ör. MHkhan50 YOLO11s) karşılaştırırken
+yalnızca o modelin görmediği grafiler kullanılmalı. --split test (varsayılan),
+modelin yazarının sabit bölmesindeki 614 test grafisini seçer
+(tools/data/fracatlas_split.csv; kaynak: github.com/MHKhan50/fracatlas-fracture-benchmark,
+results/kaggle-2026-11-21/split.csv, e3a359b, MIT). YOLO11s ONNX dosyası
+ultralytics ile doğrudan çalışır: --model yolo11s=ultralytics:/yol/yolo11s_fracatlas.onnx
 
 Jev için TYPESAFE_API_KEY ortam değişkeni gerekir (https://console.typesafe.ai/).
 İstekler arasında bekleme: TYPESAFE_DELAY=saniye. Grafiler TypeSafe'e gönderilir.
@@ -48,7 +55,21 @@ THRESHOLDS = [0.05, 0.10, 0.25, 0.50]
 
 # --------------------------------------------------------------------------- veri
 
-def load_fracatlas(root: Path, limit: int = 0, seed: int = 0) -> list:
+SPLIT_CSV = ROOT / "tools" / "data" / "fracatlas_split.csv"
+
+
+def load_split(subset: str, path: Path = SPLIT_CSV) -> set | None:
+    """Sabit bölmeden istenen alt kümenin görüntü adları; 'all' ise None (filtre yok)."""
+    if subset == "all":
+        return None
+    with open(path, newline="") as f:
+        names = {r["image_id"] for r in csv.DictReader(f) if r["split"] == subset}
+    if not names:
+        sys.exit(f"{path} içinde '{subset}' alt kümesi yok.")
+    return names
+
+
+def load_fracatlas(root: Path, limit: int = 0, seed: int = 0, only: set | None = None) -> list:
     """FracAtlas kayıtlarını döner: path, fractured, region, gt_boxes (piksel xyxy)."""
     csv_path = root / "dataset.csv"
     if not csv_path.exists():
@@ -56,6 +77,8 @@ def load_fracatlas(root: Path, limit: int = 0, seed: int = 0) -> list:
     items = []
     with open(csv_path, newline="") as f:
         for row in csv.DictReader(f):
+            if only is not None and row["image_id"] not in only:
+                continue
             fractured = row.get("fractured", "0").strip() == "1"
             sub = "Fractured" if fractured else "Non_fractured"
             path = root / "images" / sub / row["image_id"]
@@ -298,11 +321,15 @@ def pct(x: float) -> str:
     return "  -  " if x != x else f"{100 * x:5.1f}"
 
 
-def report(results: dict, out_dir: Path) -> str:
+def report(results: dict, out_dir: Path, split: str = "all") -> str:
     lines = ["# Model karşılaştırması (FracAtlas)", ""]
     any_rows = next(iter(results.values()))
     n_pos = sum(r["fractured"] for r in any_rows)
-    lines.append(f"Görüntü sayısı: {len(any_rows)} ({n_pos} kırıklı, {len(any_rows) - n_pos} kırıksız)")
+    lines.append(f"Görüntü sayısı: {len(any_rows)} ({n_pos} kırıklı, {len(any_rows) - n_pos} kırıksız), "
+                 f"alt küme: {split}")
+    if split != "test":
+        lines += ["", "> Uyarı: test dışı alt küme. FracAtlas'la eğitilmiş modeller bu grafilerin bir "
+                  "kısmını eğitimde görmüş olabilir; sonuçları lehlerine şişer."]
     lines += ["", "## Görüntü düzeyi", "",
               "| Model | Eşik | Duyarlılık % | Özgüllük % | Konum isabeti % | AUC | Süre (sn/görüntü) |",
               "|---|---|---|---|---|---|---|"]
@@ -343,13 +370,17 @@ def main(argv=None):
     ap.add_argument("--limit", type=int, default=0, help="0 = tüm görüntüler")
     ap.add_argument("--threads", type=int, default=2, help="CPU iş parçacığı (Streamlit Cloud ~2)")
     ap.add_argument("--out", type=Path, default=Path("benchmark_out"))
+    ap.add_argument("--split", default="test", choices=["test", "val", "train", "all"],
+                    help="Sabit FracAtlas bölmesinden alt küme (varsayılan test: FracAtlas'la "
+                         "eğitilmiş modellerin görmediği 614 grafi). 'all' = filtre yok.")
     args = ap.parse_args(argv)
 
     import torch
     torch.set_num_threads(args.threads)
-    items = load_fracatlas(args.fracatlas, args.limit)
+    items = load_fracatlas(args.fracatlas, args.limit, only=load_split(args.split))
     if not items:
         sys.exit("FracAtlas'ta görüntü bulunamadı.")
+    print(f"Alt küme: {args.split}, {len(items)} grafi", flush=True)
     args.out.mkdir(parents=True, exist_ok=True)
 
     results = {}
@@ -364,7 +395,7 @@ def main(argv=None):
         results[name] = evaluate(name, runner, items)
     if not results:
         sys.exit("Hiçbir model çalıştırılamadı.")
-    print(report(results, args.out))
+    print(report(results, args.out, args.split))
 
 
 if __name__ == "__main__":
